@@ -3,6 +3,7 @@ import type { CollectionDataProvider } from '../../lib/seedDataParser'
 import type { SeedItem } from '../../lib/seedItem'
 import type { CollectionData } from '../data'
 
+import { isRecord } from '@onderwijsin/directus-extension-utils/server'
 import { z } from 'zod'
 
 import { createCollectionDataProvider } from '../../lib/seedDataParser'
@@ -23,6 +24,7 @@ const seedStringSchema = z.coerce.string()
  *   admin or Studio access in production
  * - directus_users: supports environment-based superuser configuration
  * - directus_flows: environment-based filtering of development-only flows ([Dev] pattern)
+ * - directus_settings: accepts an explicit project ID only in development
  */
 
 // System configuration constant for environment-based flow filtering
@@ -49,18 +51,13 @@ type EnvironmentConfig = Pick<
  */
 const excludedSystemCollections = ['directus_extensions']
 
-/**
- * Collections that require special handling.
- * - directus_operations: two-pass import to satisfy FK constraints
- * - directus_policies: environment-based TFA enforcement
- * - directus_users: environment-based superuser configuration
- * - directus_flows: environment-based filtering of development-only flows
- */
+/** Collections handled by the system-specific import providers. */
 const specialSystemCollections = [
 	'directus_operations',
 	'directus_policies',
 	'directus_users',
 	'directus_flows',
+	'directus_settings',
 ]
 
 /**
@@ -522,6 +519,18 @@ const createSpecialDataProviders = (
 				case 'directus_users':
 					specialProviders.push(createUserDataProvider(systemCollectionData, env))
 					break
+				case 'directus_settings': {
+					const settings = collection.data.map((row) => {
+						if (env.DEPLOYMENT_ENV === 'development' || !isRecord(row)) return row
+						const payload = { ...row }
+						delete payload.project_id
+						return payload
+					})
+					specialProviders.push(
+						createCollectionDataProvider('directus_settings', () => settings),
+					)
+					break
+				}
 			}
 		})
 
@@ -624,7 +633,7 @@ export const createSystemDataProviders = (
 const filterExtractedData = (collectionName: string, data: SeedItem[]): SeedItem[] => {
 	const omitFields: Record<string, string[]> = {
 		directus_users: ['password'],
-		directus_settings: ['license_key', 'license_token'],
+		directus_settings: ['license_key', 'license_token', 'project_id'],
 	}
 
 	if (!omitFields[collectionName]) {
@@ -643,7 +652,7 @@ const filterExtractedData = (collectionName: string, data: SeedItem[]): SeedItem
 }
 
 /**
- * Prepares system rows for extraction, omitting passwords and license values before sorting operations.
+ * Prepares system rows for extraction by omitting protected fields and sorting operations.
  * @param collectionName - System collection being extracted.
  * @param data - Validated rows returned by Directus.
  * @returns Rows prepared for serialization with the existing system transformations.

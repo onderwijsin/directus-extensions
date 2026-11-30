@@ -3029,10 +3029,16 @@ describe('seeder registration and CLI', () => {
 		expect(service.createMany).toHaveBeenCalledExactlyOnceWith([operation])
 	})
 
-	it('seeds settings as a singleton row, applies include/exclude, and clears the system cache', async () => {
+	it('updates the other settings without the project ID outside development', async () => {
 		await writeFile(
 			path.join(directory, 'directus_settings.json'),
-			JSON.stringify([{ id: 1, project_name: 'Fixture' }]),
+			JSON.stringify([
+				{
+					id: 1,
+					project_name: 'Fixture',
+					project_id: '2a7d5e56-ba21-4fe5-b18e-f0d7147c7ae0',
+				},
+			]),
 		)
 		const service = createProgram()
 		service.readByQuery.mockResolvedValue([{ id: 1 }])
@@ -3059,6 +3065,18 @@ describe('seeder registration and CLI', () => {
 		])
 		expect(service.clearCache).toHaveBeenCalledExactlyOnceWith({ system: true })
 		expect(mocks.releaseLock).toHaveBeenCalledOnce()
+	})
+
+	it('imports an explicit project ID in development', async () => {
+		const settings = [
+			{ id: 1, project_name: 'Fixture', project_id: '2a7d5e56-ba21-4fe5-b18e-f0d7147c7ae0' },
+		]
+		await writeFile(path.join(directory, 'directus_settings.json'), JSON.stringify(settings))
+		const service = createProgram({ DEPLOYMENT_ENV: 'development' })
+		service.readByQuery.mockResolvedValue([{ id: 1 }])
+
+		expect(await runCommand(service.program, 'system', '--yes')).toBe(0)
+		expect(service.upsertMany).toHaveBeenCalledExactlyOnceWith(settings)
 	})
 
 	it('exits one on a mutation failure by default, stopping later batches and collections', async () => {
@@ -3201,7 +3219,16 @@ describe('seeder registration and CLI', () => {
 	)
 
 	it('omits protected system fields and sorts operation dependencies before dependents', async () => {
-		const service = createProgram({ DEPLOYMENT_ENV: 'development' })
+		const configPath = path.join(seedRoot, 'consumer.json')
+		const fields = ['id', 'project_name', 'license_key', 'license_token', 'project_id']
+		await writeFile(
+			configPath,
+			JSON.stringify({ system: { collections: { directus_settings: { fields } } } }),
+		)
+		const service = createProgram({
+			DEPLOYMENT_ENV: 'development',
+			SEEDER_CONFIG_PATH: configPath,
+		})
 		service.readByQuery
 			.mockResolvedValueOnce([
 				{ id: 'user', email: 'local@example.test', password: '**********' },
@@ -3216,6 +3243,7 @@ describe('seeder registration and CLI', () => {
 					project_name: 'Fixture',
 					license_key: 'secret',
 					license_token: 'secret-token',
+					project_id: '2a7d5e56-ba21-4fe5-b18e-f0d7147c7ae0',
 				},
 			])
 		expect(
@@ -3237,12 +3265,10 @@ describe('seeder registration and CLI', () => {
 			{ id: 'dependency', resolve: null, reject: null },
 			{ id: 'dependent', resolve: 'dependency', reject: null },
 		])
+		expect(service.readByQuery).toHaveBeenLastCalledWith(expect.objectContaining({ fields }))
 		expect(
 			JSON.parse(await readFile(path.join(directory, 'directus_settings.json'), 'utf8')),
 		).toEqual([{ id: 1, project_name: 'Fixture' }])
-		expect(service.readByQuery).toHaveBeenLastCalledWith(
-			expect.objectContaining({ fields: ['*'], limit: -1 }),
-		)
 	})
 
 	it('uploads local asset bytes with untouched metadata and extracts the streamed bytes again', async () => {
