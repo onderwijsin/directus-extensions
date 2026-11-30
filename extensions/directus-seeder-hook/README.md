@@ -277,13 +277,15 @@ example adds one for that consumer only.
 | `directus_panels`               | `id`, `dashboard`, `name`, `icon`, `color`, `show_header`, `note`, `type`, `position_x`, `position_y`, `width`, `height`, `options`                                                                                       |
 | `directus_flows`                | `id`, `name`, `icon`, `color`, `description`, `status`, `trigger`, `accountability`, `options`, `operation`, `folder`                                                                                                     |
 | `directus_operations`           | `id`, `name`, `key`, `type`, `position_x`, `position_y`, `options`, `resolve`, `reject`, `flow`; ordered by operation references where possible, with warnings for cycles.                                                |
-| `directus_settings`             | All fields except `license_key`, `license_token`, and `project_id`.                                                                                                                                                       |
+| `directus_settings`             | All fields except the settings exclusions below.                                                                                                                                                                          |
 | `directus_translations`         | `id`, `language`, `key`, `value`; sorted by `key`, then `language`.                                                                                                                                                       |
 
 Other system collections, including `directus_extensions`, and schema are outside system scope.
 Declare application collections under `core.collections`.
 
-The `directus_settings` exclusions apply even with explicit `fields` overrides.
+Extraction always omits `license_key`, `license_token`, `project_id`, `mapbox_key`,
+`ai_openai_api_key`, `ai_anthropic_api_key`, `ai_google_api_key`, `ai_openai_compatible_api_key`,
+and `ai_openai_compatible_headers` from `directus_settings`, even with explicit `fields` overrides.
 
 Extraction always omits `directus_users.password`, including with explicit `fields` overrides,
 wildcards, or `fields: null`. Directus conceals existing passwords, so they cannot be recovered by
@@ -332,11 +334,11 @@ For further context and Directus' rationale for not addressing this edge case, s
 
 ### System transformations and compatibility
 
-`directus_settings.project_id` identifies the Directus installation for license activation. With
-exact `DEPLOYMENT_ENV=development`, supply an explicit `project_id` to reuse an existing
-installation ID in an ephemeral environment. In every other environment, the Seeder omits
-`project_id` from the import payload. A settings update that omits the field preserves the target's
-existing project ID.
+With exact `DEPLOYMENT_ENV=development`, supply explicit values in `directus_settings` to reuse a
+`project_id` for license activation or configure Mapbox and AI credentials in an ephemeral
+environment. In every other environment, the Seeder removes `project_id`, `mapbox_key`, and the AI
+API key and header fields listed above from import payloads, including values set to `null`. Updates
+preserve the target's existing values for these omitted fields.
 
 For ordinary users, explicit seed `password` values are passed to Directus when creating or updating
 records according to the selected mode. Use an explicit password for local development users that
