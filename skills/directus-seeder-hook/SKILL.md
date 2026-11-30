@@ -48,6 +48,9 @@ Read **Primary keys and input preflight**, **System transformations and compatib
   numeric comparisons for bigint strings. For mixed integer/bigInteger relations, source membership
   uses the FK representation (safe number for integer, decimal string for bigint); unrepresentable
   source IDs fail preflight. Keep seed payloads in their original representation.
+- Supply an explicit `directus_settings.project_id` to reuse a Directus installation ID for license
+  activation only with exact `DEPLOYMENT_ENV=development`. The Seeder drops the field from import
+  payloads in every other environment. Updates that omit the field preserve the existing ID.
 - For ordinary users, supply an explicit `password` to create a login-ready development user or
   change an existing password in an updating mode. Omitting it preserves an existing password;
   `insert-missing` never updates existing users. A `password` containing only one or more asterisks

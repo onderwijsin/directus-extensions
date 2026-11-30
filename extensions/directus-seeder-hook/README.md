@@ -283,8 +283,7 @@ example adds one for that consumer only.
 Other system collections, including `directus_extensions`, and schema are outside system scope.
 Declare application collections under `core.collections`.
 
-The `directus_settings` exclusions apply even with explicit `fields` overrides. `project_id`
-identifies the Directus installation.
+The `directus_settings` exclusions apply even with explicit `fields` overrides.
 
 Extraction always omits `directus_users.password`, including with explicit `fields` overrides,
 wildcards, or `fields: null`. Directus conceals existing passwords, so they cannot be recovered by
@@ -332,6 +331,12 @@ For further context and Directus' rationale for not addressing this edge case, s
 [PR #28319](https://github.com/directus/directus/pull/28319).
 
 ### System transformations and compatibility
+
+`directus_settings.project_id` identifies the Directus installation for license activation. With
+exact `DEPLOYMENT_ENV=development`, supply an explicit `project_id` to reuse an existing
+installation ID in an ephemeral environment. In every other environment, the Seeder omits
+`project_id` from the import payload. A settings update that omits the field preserves the target's
+existing project ID.
 
 For ordinary users, explicit seed `password` values are passed to Directus when creating or updating
 records according to the selected mode. Use an explicit password for local development users that
