@@ -3201,6 +3201,15 @@ describe('seeder registration and CLI', () => {
 	)
 
 	it('omits protected system fields and sorts operation dependencies before dependents', async () => {
+		const settings = [
+			{
+				id: 1,
+				project_name: 'Fixture',
+				license_key: 'secret',
+				license_token: 'secret-token',
+				project_id: '2a7d5e56-ba21-4fe5-b18e-f0d7147c7ae0',
+			},
+		]
 		const service = createProgram({ DEPLOYMENT_ENV: 'development' })
 		service.readByQuery
 			.mockResolvedValueOnce([
@@ -3210,14 +3219,7 @@ describe('seeder registration and CLI', () => {
 				{ id: 'dependent', resolve: 'dependency', reject: null },
 				{ id: 'dependency', resolve: null, reject: null },
 			])
-			.mockResolvedValueOnce([
-				{
-					id: 1,
-					project_name: 'Fixture',
-					license_key: 'secret',
-					license_token: 'secret-token',
-				},
-			])
+			.mockResolvedValueOnce(settings)
 		expect(
 			await runCommand(
 				service.program,
@@ -3237,12 +3239,34 @@ describe('seeder registration and CLI', () => {
 			{ id: 'dependency', resolve: null, reject: null },
 			{ id: 'dependent', resolve: 'dependency', reject: null },
 		])
-		expect(
-			JSON.parse(await readFile(path.join(directory, 'directus_settings.json'), 'utf8')),
-		).toEqual([{ id: 1, project_name: 'Fixture' }])
+		const settingsPath = path.join(directory, 'directus_settings.json')
+		expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toEqual([
+			{ id: 1, project_name: 'Fixture' },
+		])
 		expect(service.readByQuery).toHaveBeenLastCalledWith(
 			expect.objectContaining({ fields: ['*'], limit: -1 }),
 		)
+
+		const configPath = path.join(seedRoot, 'consumer.json')
+		const fields = ['id', 'project_name', 'license_key', 'license_token', 'project_id']
+		await writeFile(
+			configPath,
+			JSON.stringify({ system: { collections: { directus_settings: { fields } } } }),
+		)
+		const explicit = createProgram({
+			DEPLOYMENT_ENV: 'development',
+			SEEDER_CONFIG_PATH: configPath,
+		})
+		explicit.readByQuery.mockResolvedValueOnce(settings)
+		expect(
+			await runCommand(explicit.program, 'extract', '--include', 'directus_settings'),
+		).toBe(0)
+		expect(explicit.readByQuery).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ fields }),
+		)
+		expect(JSON.parse(await readFile(settingsPath, 'utf8'))).toEqual([
+			{ id: 1, project_name: 'Fixture' },
+		])
 	})
 
 	it('uploads local asset bytes with untouched metadata and extracts the streamed bytes again', async () => {

@@ -277,11 +277,14 @@ example adds one for that consumer only.
 | `directus_panels`               | `id`, `dashboard`, `name`, `icon`, `color`, `show_header`, `note`, `type`, `position_x`, `position_y`, `width`, `height`, `options`                                                                                       |
 | `directus_flows`                | `id`, `name`, `icon`, `color`, `description`, `status`, `trigger`, `accountability`, `options`, `operation`, `folder`                                                                                                     |
 | `directus_operations`           | `id`, `name`, `key`, `type`, `position_x`, `position_y`, `options`, `resolve`, `reject`, `flow`; ordered by operation references where possible, with warnings for cycles.                                                |
-| `directus_settings`             | All fields except `license_key` and `license_token`.                                                                                                                                                                      |
+| `directus_settings`             | All fields except `license_key`, `license_token`, and `project_id`.                                                                                                                                                       |
 | `directus_translations`         | `id`, `language`, `key`, `value`; sorted by `key`, then `language`.                                                                                                                                                       |
 
 Other system collections, including `directus_extensions`, and schema are outside system scope.
 Declare application collections under `core.collections`.
+
+The `directus_settings` exclusions apply even with explicit `fields` overrides. `project_id`
+identifies the Directus installation.
 
 Extraction always omits `directus_users.password`, including with explicit `fields` overrides,
 wildcards, or `fields: null`. Directus conceals existing passwords, so they cannot be recovered by

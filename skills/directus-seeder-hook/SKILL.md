@@ -83,6 +83,8 @@ Read **Extraction, assets, and automatic behavior** before writing output.
 - Expect `directus_users.password` to be omitted from extracted JSON even with explicit fields,
   wildcards, or `fields: null`; Directus conceals existing passwords. Reseeding ordinary users from
   that output preserves their passwords. Review other fields for secrets before sharing output.
+- Expect `license_key`, `license_token`, and the installation-specific `project_id` to be omitted
+  from `directus_settings.json` even with explicit field selections.
 - Review cleanup first: it removes direct regular scope JSON except manifests, including unselected
   files. System binary export reads all files independently of JSON filters and cleans the asset
   directory. Use `--json-only` to preserve binaries and manual `--skip-clean` to preserve other
