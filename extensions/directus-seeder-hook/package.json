@@ -1,6 +1,6 @@
 {
 	"name": "@onderwijsin/directus-seeder-hook",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"description": "Seed and extract Directus system and application data with three import strategies and optional development auto-extraction.",
 	"keywords": [
 		"directus",
