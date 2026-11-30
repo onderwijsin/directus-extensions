@@ -1,5 +1,13 @@
 # @onderwijsin/directus-seeder-hook
 
+## 1.0.2
+
+### Patch Changes
+
+- 80a9a71: Always omit `project_id` from `directus_settings` seed extracts, including with explicit
+  field selections. Keep explicit IDs on import only with exact `DEPLOYMENT_ENV=development`.
+  Settings updates that omit the field preserve the existing installation ID.
+
 ## 1.0.1
 
 ### Patch Changes
