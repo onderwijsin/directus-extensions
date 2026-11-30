@@ -24,7 +24,7 @@ const seedStringSchema = z.coerce.string()
  *   admin or Studio access in production
  * - directus_users: supports environment-based superuser configuration
  * - directus_flows: environment-based filtering of development-only flows ([Dev] pattern)
- * - directus_settings: accepts an explicit project ID only in development
+ * - directus_settings: accepts explicit installation ID and credentials only in development
  */
 
 // System configuration constant for environment-based flow filtering
@@ -32,6 +32,17 @@ const FLOW_DEVELOPMENT_PATTERN = /\[dev]/i // Case-insensitive, matches anywhere
 const SUPER_USER_TITLE = 'super user'
 const ADMIN_FIRST_NAME = 'admin'
 const ADMIN_LAST_NAMES = ['developer', 'user']
+
+/** Settings omitted from extracts and accepted on import only in development. */
+const developmentOnlySettingsFields = [
+	'project_id',
+	'mapbox_key',
+	'ai_openai_api_key',
+	'ai_anthropic_api_key',
+	'ai_google_api_key',
+	'ai_openai_compatible_api_key',
+	'ai_openai_compatible_headers',
+]
 
 /**
  * Type representing the keys of system collections from the configuration.
@@ -523,7 +534,9 @@ const createSpecialDataProviders = (
 					const settings = collection.data.map((row) => {
 						if (env.DEPLOYMENT_ENV === 'development' || !isRecord(row)) return row
 						const payload = { ...row }
-						delete payload.project_id
+						for (const field of developmentOnlySettingsFields) {
+							delete payload[field]
+						}
 						return payload
 					})
 					specialProviders.push(
@@ -633,7 +646,7 @@ export const createSystemDataProviders = (
 const filterExtractedData = (collectionName: string, data: SeedItem[]): SeedItem[] => {
 	const omitFields: Record<string, string[]> = {
 		directus_users: ['password'],
-		directus_settings: ['license_key', 'license_token', 'project_id'],
+		directus_settings: ['license_key', 'license_token', ...developmentOnlySettingsFields],
 	}
 
 	if (!omitFields[collectionName]) {

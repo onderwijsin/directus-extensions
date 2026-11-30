@@ -48,9 +48,11 @@ Read **Primary keys and input preflight**, **System transformations and compatib
   numeric comparisons for bigint strings. For mixed integer/bigInteger relations, source membership
   uses the FK representation (safe number for integer, decimal string for bigint); unrepresentable
   source IDs fail preflight. Keep seed payloads in their original representation.
-- Supply an explicit `directus_settings.project_id` to reuse a Directus installation ID for license
-  activation only with exact `DEPLOYMENT_ENV=development`. The Seeder drops the field from import
-  payloads in every other environment. Updates that omit the field preserve the existing ID.
+- With exact `DEPLOYMENT_ENV=development`, supply explicit `directus_settings` values to reuse a
+  `project_id` for license activation or configure Mapbox and AI credentials in an ephemeral
+  environment. In every other environment, the Seeder removes `project_id`, `mapbox_key`, and the AI
+  API key and header fields listed under extraction from import payloads, including values set to
+  `null`. Updates preserve the target's existing values for these omitted fields.
 - For ordinary users, supply an explicit `password` to create a login-ready development user or
   change an existing password in an updating mode. Omitting it preserves an existing password;
   `insert-missing` never updates existing users. A `password` containing only one or more asterisks
@@ -86,8 +88,10 @@ Read **Extraction, assets, and automatic behavior** before writing output.
 - Expect `directus_users.password` to be omitted from extracted JSON even with explicit fields,
   wildcards, or `fields: null`; Directus conceals existing passwords. Reseeding ordinary users from
   that output preserves their passwords. Review other fields for secrets before sharing output.
-- Expect `license_key`, `license_token`, and the installation-specific `project_id` to be omitted
-  from `directus_settings.json` even with explicit field selections.
+- Expect `license_key`, `license_token`, `project_id`, `mapbox_key`, `ai_openai_api_key`,
+  `ai_anthropic_api_key`, `ai_google_api_key`, `ai_openai_compatible_api_key`, and
+  `ai_openai_compatible_headers` to be omitted from `directus_settings.json` even with explicit
+  field selections.
 - Review cleanup first: it removes direct regular scope JSON except manifests, including unselected
   files. System binary export reads all files independently of JSON filters and cleans the asset
   directory. Use `--json-only` to preserve binaries and manual `--skip-clean` to preserve other

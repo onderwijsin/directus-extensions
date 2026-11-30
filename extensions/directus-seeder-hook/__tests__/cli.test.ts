@@ -58,6 +58,15 @@ import * as confirmations from '../src/lib/confirmationPrompts'
 import { SYSTEM_COLLECTIONS } from '../src/seeders/system/config'
 
 const logger = pino({ level: 'silent' })
+const deploymentSettings = {
+	project_id: '2a7d5e56-ba21-4fe5-b18e-f0d7147c7ae0',
+	mapbox_key: 'fixture-mapbox-key',
+	ai_openai_api_key: 'fixture-openai-key',
+	ai_anthropic_api_key: 'fixture-anthropic-key',
+	ai_google_api_key: 'fixture-google-key',
+	ai_openai_compatible_api_key: 'fixture-compatible-key',
+	ai_openai_compatible_headers: [{ header: 'X-Test-Auth', value: 'fixture-header-value' }],
+}
 let directory = ''
 let seedRoot = ''
 
@@ -3029,16 +3038,16 @@ describe('seeder registration and CLI', () => {
 		expect(service.createMany).toHaveBeenCalledExactlyOnceWith([operation])
 	})
 
-	it('updates the other settings without the project ID outside development', async () => {
+	it('omits deployment-specific settings from updates outside development', async () => {
+		const settings = {
+			id: 1,
+			project_name: 'Fixture',
+			license_key: 'fixture-license-key',
+			license_token: 'fixture-license-token',
+		}
 		await writeFile(
 			path.join(directory, 'directus_settings.json'),
-			JSON.stringify([
-				{
-					id: 1,
-					project_name: 'Fixture',
-					project_id: '2a7d5e56-ba21-4fe5-b18e-f0d7147c7ae0',
-				},
-			]),
+			JSON.stringify([{ ...settings, ...deploymentSettings, ai_google_api_key: null }]),
 		)
 		const service = createProgram()
 		service.readByQuery.mockResolvedValue([{ id: 1 }])
@@ -3060,17 +3069,13 @@ describe('seeder registration and CLI', () => {
 			'directus_settings',
 			expect.any(Object),
 		)
-		expect(service.upsertMany).toHaveBeenCalledExactlyOnceWith([
-			{ id: 1, project_name: 'Fixture' },
-		])
+		expect(service.upsertMany).toHaveBeenCalledExactlyOnceWith([settings])
 		expect(service.clearCache).toHaveBeenCalledExactlyOnceWith({ system: true })
 		expect(mocks.releaseLock).toHaveBeenCalledOnce()
 	})
 
-	it('imports an explicit project ID in development', async () => {
-		const settings = [
-			{ id: 1, project_name: 'Fixture', project_id: '2a7d5e56-ba21-4fe5-b18e-f0d7147c7ae0' },
-		]
+	it('imports explicit deployment-specific settings in development', async () => {
+		const settings = [{ id: 1, project_name: 'Fixture', ...deploymentSettings }]
 		await writeFile(path.join(directory, 'directus_settings.json'), JSON.stringify(settings))
 		const service = createProgram({ DEPLOYMENT_ENV: 'development' })
 		service.readByQuery.mockResolvedValue([{ id: 1 }])
@@ -3220,7 +3225,13 @@ describe('seeder registration and CLI', () => {
 
 	it('omits protected system fields and sorts operation dependencies before dependents', async () => {
 		const configPath = path.join(seedRoot, 'consumer.json')
-		const fields = ['id', 'project_name', 'license_key', 'license_token', 'project_id']
+		const fields = [
+			'id',
+			'project_name',
+			'license_key',
+			'license_token',
+			...Object.keys(deploymentSettings),
+		]
 		await writeFile(
 			configPath,
 			JSON.stringify({ system: { collections: { directus_settings: { fields } } } }),
@@ -3243,7 +3254,7 @@ describe('seeder registration and CLI', () => {
 					project_name: 'Fixture',
 					license_key: 'secret',
 					license_token: 'secret-token',
-					project_id: '2a7d5e56-ba21-4fe5-b18e-f0d7147c7ae0',
+					...deploymentSettings,
 				},
 			])
 		expect(
