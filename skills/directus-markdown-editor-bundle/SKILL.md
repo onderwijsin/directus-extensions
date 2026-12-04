@@ -478,21 +478,24 @@ collection and field names with your own.
 ]
 ```
 
-| Field          | Default          | Requirement                                                |
-| -------------- | ---------------- | ---------------------------------------------------------- |
-| `collection`   | required         | Direct collection identifier; each collection occurs once. |
-| `displayField` | required         | Direct field copied to `label`.                            |
-| `searchFields` | `[displayField]` | Direct `string`/`text` fields only.                        |
-| `dataFields`   | `[]`             | Direct, non-relational fields copied to `data`.            |
+| Field          | Default          | Requirement                                                                          |
+| -------------- | ---------------- | ------------------------------------------------------------------------------------ |
+| `collection`   | required         | Direct collection identifier; each collection occurs once.                           |
+| `displayField` | required         | Non-relational field copied to `label`.                                              |
+| `searchFields` | `[displayField]` | Non-relational `string` or `text` fields searched with case-insensitive containment. |
+| `dataFields`   | `[]`             | Non-relational field values and direct M2O/O2M IDs copied to `data`.                 |
 
-Only identifiers containing letters, numbers, underscores, or hyphens are accepted. Nested paths,
-wildcards, aliases, foreign keys, and M2O/O2M/M2M/M2A traversal are unsupported. The editor resolves
-the actual primary key and de-duplicates repeated field names in order.
+Use bare names containing letters, numbers, underscores, or hyphens. In `dataFields`, an M2O foreign
+key such as `country` stores an ID or `null`. Single-file fields follow the same rule. A direct O2M
+field such as `cities` stores an array of IDs, including `[]` for an empty relation. Nested paths,
+wildcards, M2M (including multi-file fields), M2A, translations, and other aliases are unsupported.
+The editor resolves the actual primary key and de-duplicates repeated field names in order.
 
 Grant the author role `read` permission for the configured collection, its primary key,
-`displayField`, every `searchFields`/`dataFields` entry, and its archive field when present. All
-reads use the current Studio API session. The extension uses no privileged token. A missing item and
-an item hidden by permissions intentionally share the **Unavailable** state.
+`displayField`, every `searchFields`/`dataFields` entry, its archive field when present, and any
+related fields required by Directus for the projection. All reads use the current Studio API
+session. The extension uses no privileged token. A missing item and an item hidden by permissions
+intentionally share the **Unavailable** state.
 
 ### Snapshot modes
 
@@ -561,10 +564,9 @@ does not configure the other.
 
 These settings are stored separately from `referenceCollections`; neither configuration falls back
 to the other. Each entry requires a unique `collection` and a `displayField`. `searchFields`
-defaults to `[displayField]`; `dataFields` defaults to `[]`. The same direct-field validation and
-author read permissions described for References apply, including rejection of relational fields,
-nested paths, and wildcards. Searches use the signed-in Studio user's permissions and exclude
-archived items.
+defaults to `[displayField]` and `dataFields` defaults to `[]`. The same field rules and author read
+permissions described for References apply, including bare M2O and direct O2M IDs in `dataFields`.
+Searches exclude archived items.
 
 The drawer searches across these collections after a query is entered. When no items are selected,
 search guidance appears until results are shown. Select multiple results, drag selected rows to
@@ -678,7 +680,7 @@ Complete every applicable check:
 | Interface absent                  | Verify runtime installation, supported Directus version, enabled app entry, and restart.                                                                                                                           |
 | Components absent                 | Verify the selected metadata source. The browser console logs the source URL and validation path on failure; a successful HTTP response can still contain invalid metadata. Verify the JSON schema and HTTPS/CORS. |
 | Stored component has no metadata  | Restore its metadata entry to regain typed choices; generic editing remains available.                                                                                                                             |
-| Reference configuration warning   | Check unique collections, primary keys, direct fields, search field types, and relation exclusion.                                                                                                                 |
+| Reference configuration warning   | Check unique collections, primary keys, bare field names, search field types, and the M2O/O2M rules for `dataFields`.                                                                                              |
 | Reference picker empty            | Enter a query, verify author permissions, and check archive state.                                                                                                                                                 |
 | Reference unavailable             | Treat as missing or permission-hidden; replace/remove it or correct permissions.                                                                                                                                   |
 | Source mode requests confirmation | Compare normalization; accept only when the syntax change is intended.                                                                                                                                             |

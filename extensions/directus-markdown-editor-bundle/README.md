@@ -401,7 +401,7 @@ nodes so stored content is not tied to the current metadata list.
 References let authors select Directus items without creating a relational field. They are inline
 MDC snapshots, not database relations.
 
-Enable **Use item references** and configure direct fields only.
+Enable **Use item references** and configure fields by their bare names.
 
 Use the code input's template action to insert the example configuration, then replace the
 collection and field names with your own.
@@ -422,12 +422,12 @@ collection and field names with your own.
 ]
 ```
 
-| Field          | Default          | Contract                                                                     |
-| -------------- | ---------------- | ---------------------------------------------------------------------------- |
-| `collection`   | required         | Unique Directus collection name.                                             |
-| `displayField` | required         | Direct field used as the stored source label.                                |
-| `searchFields` | `[displayField]` | Direct `string` or `text` fields searched with case-insensitive containment. |
-| `dataFields`   | `[]`             | Direct fields copied into the stored source snapshot.                        |
+| Field          | Default          | Contract                                                                             |
+| -------------- | ---------------- | ------------------------------------------------------------------------------------ |
+| `collection`   | required         | Unique Directus collection name.                                                     |
+| `displayField` | required         | Non-relational field used as the stored source label.                                |
+| `searchFields` | `[displayField]` | Non-relational `string` or `text` fields searched with case-insensitive containment. |
+| `dataFields`   | `[]`             | Non-relational field values and direct M2O/O2M IDs copied to `data`.                 |
 
 Changing this configuration triggers a new integrity scan. Removing a configured collection marks
 its persisted References as **Not configured** without rewriting them. Changing `displayField`
@@ -438,11 +438,15 @@ values unchecked. Invalid collection configuration is reported without deleting 
 Outdated and archived References use warning styling in the canvas; unconfigured, unavailable, and
 unverifiable References use error styling.
 
-The editor discovers the real primary key and requests only the configured projection plus the
-archive field configured on the collection. Nested fields, wildcards, aliases, foreign keys, and
-relation traversal are rejected. Duplicate collection entries are invalid. Give Studio authors
-`read` access to the configured collection, primary key, display field, search fields, data fields,
-and archive field.
+For `dataFields`, a bare M2O foreign key such as `country` stores an ID or `null`. Single-file
+fields follow the same rule. A direct O2M field such as `cities` stores an array of IDs, including
+`[]` for an empty relation. Nested paths, wildcards, M2M (including multi-file fields), M2A,
+translations, and other aliases are unsupported.
+
+The editor discovers the real primary key and requests the configured fields plus the archive field
+using the signed-in Studio user's permissions. Give authors `read` access to the configured
+collection, primary key, display field, search fields, data fields, archive field, and any related
+fields required by Directus for the projection. Duplicate collection entries are invalid.
 
 Snapshot modes behave as follows:
 
@@ -501,10 +505,9 @@ does not configure the other.
 
 These settings are stored separately from `referenceCollections`; neither configuration falls back
 to the other. Each entry requires a unique `collection` and a `displayField`. `searchFields`
-defaults to `[displayField]`; `dataFields` defaults to `[]`. The same direct-field validation and
-author read permissions described for References apply, including rejection of relational fields,
-nested paths, and wildcards. Searches use the signed-in Studio user's permissions and exclude
-archived items.
+defaults to `[displayField]` and `dataFields` defaults to `[]`. The same field rules and author read
+permissions described for References apply, including bare M2O and direct O2M IDs in `dataFields`.
+Searches exclude archived items.
 
 The drawer searches across these collections after a query is entered. When no items are selected,
 search guidance appears until results are shown. Select multiple results, drag selected rows to
@@ -715,7 +718,7 @@ published article.
 | **Markdown Editor** is missing       | Confirm the package is installed in the Directus runtime, the app entry is enabled, and Directus was restarted.                                                                                                                     |
 | Component insertion is missing       | Provide valid metadata through the selected static or URL source.                                                                                                                                                                   |
 | Remote metadata fails                | Check the browser console for the source URL and validation path, then verify HTTPS, CORS, and JSON validity. A successful HTTP response can still fail metadata validation. The endpoint receives no custom authentication header. |
-| A Reference collection is disabled   | Check collection uniqueness, direct field names, primary-key metadata, field types, and relational fields.                                                                                                                          |
+| A Reference collection is disabled   | Check collection uniqueness, bare field names, primary-key metadata, search field types, and the M2O/O2M rules for `dataFields`.                                                                                                    |
 | Authors cannot find a Reference item | Check their read permissions and whether the item is archived. Search starts after text is entered.                                                                                                                                 |
 | A Reference is unavailable           | The source is missing or hidden by permissions; replace or remove it from the integrity report.                                                                                                                                     |
 | Updated Studio docs are not visible  | Inspect the `incoming` content version when the Studio Docs seeding strategy is `versioning`.                                                                                                                                       |
