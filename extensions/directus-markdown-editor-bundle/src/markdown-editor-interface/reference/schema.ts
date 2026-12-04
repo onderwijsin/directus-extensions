@@ -77,8 +77,10 @@ interface FieldDescription {
 	field: string
 	type: string
 	isPrimaryKey: boolean
-	isRelational: boolean
+	kind: 'value' | 'relation-id' | 'unsupported'
 }
+
+const unsupportedRelationSpecials = new Set<unknown>(['m2m', 'm2a', 'translations', 'files'])
 
 /**
  * De-duplicate strings without changing the configured precedence.
@@ -104,19 +106,29 @@ function readField(value: unknown): FieldDescription | undefined {
 	const primaryKey = isRecord(schema) ? Reflect.get(schema, 'is_primary_key') : false
 	const foreignTable = isRecord(schema) ? Reflect.get(schema, 'foreign_key_table') : undefined
 	const special = isRecord(meta) ? Reflect.get(meta, 'special') : undefined
-	const relationSpecials = new Set(['m2o', 'o2m', 'm2m', 'm2a', 'translations', 'file', 'files'])
-	const hasRelationSpecial =
-		isArray(special) && special.some((entry) => relationSpecials.has(String(entry)))
+	const specials = isArray(special) ? special : []
+	// Directus uses the alias type for direct O2M and junction-backed fields.
+	const isOneToMany = specials.includes('o2m')
+	let kind: FieldDescription['kind'] = 'value'
+	if (specials.some((entry) => unsupportedRelationSpecials.has(entry))) {
+		kind = 'unsupported'
+	} else if (type === 'alias') {
+		kind = isOneToMany ? 'relation-id' : 'unsupported'
+	} else if (isOneToMany) {
+		kind = 'unsupported'
+	} else if (isString(foreignTable) || specials.includes('m2o') || specials.includes('file')) {
+		kind = 'relation-id'
+	}
 	return {
 		field,
 		type,
 		isPrimaryKey: primaryKey === true,
-		isRelational: type === 'alias' || isString(foreignTable) || hasRelationSpecial,
+		kind,
 	}
 }
 
 /**
- * Validate configured Reference collections against Directus field metadata.
+ * Validate item collections and allow bare relation IDs in dataFields.
  * @param input Raw interface configuration.
  * @param getFields Returns the fields currently known to Directus for a collection.
  * @param getCollection Returns collection metadata currently known to Directus.
@@ -162,9 +174,16 @@ export function resolveReferenceCollections(
 		const primaryKey = fields.find((field) => field.isPrimaryKey)
 		const searchFields = unique(config.searchFields ?? [config.displayField])
 		const dataFields = unique(config.dataFields ?? [])
-		const configuredFields = unique([config.displayField, ...searchFields, ...dataFields])
+		const labelAndSearchFields = [config.displayField, ...searchFields]
+		const configuredFields = unique([...labelAndSearchFields, ...dataFields])
 		const missing = configuredFields.filter((field) => !byName.has(field))
-		const relational = configuredFields.filter((field) => byName.get(field)?.isRelational)
+		const relational = configuredFields.filter((field) => {
+			const kind = byName.get(field)?.kind
+			return (
+				kind === 'unsupported' ||
+				(kind === 'relation-id' && labelAndSearchFields.includes(field))
+			)
+		})
 		const unsupportedSearch = searchFields.filter((field) => {
 			const type = byName.get(field)?.type
 			return type !== 'string' && type !== 'text'

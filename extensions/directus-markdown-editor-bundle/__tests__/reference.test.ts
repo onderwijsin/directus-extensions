@@ -22,9 +22,14 @@ const fields = [
 	{
 		field: 'author',
 		type: 'uuid',
-		schema: { foreign_key_table: 'authors' },
+		schema: {},
 		meta: { special: ['m2o'] },
 	},
+	{ field: 'category', type: 'integer', schema: { foreign_key_table: 'categories' }, meta: null },
+	{ field: 'image', type: 'uuid', schema: {}, meta: { special: ['file'] } },
+	{ field: 'comments', type: 'alias', schema: null, meta: { special: ['o2m'] } },
+	{ field: 'tags', type: 'alias', schema: null, meta: { special: ['m2m'] } },
+	{ field: 'images', type: 'alias', schema: null, meta: { special: ['files'] } },
 ]
 
 function resolvedConfig() {
@@ -79,8 +84,20 @@ describe('Reference configuration and snapshots', () => {
 	it.each([
 		[[{ collection: 'articles', displayField: 'author.name' }], 'non-empty valid JSON'],
 		[
+			[{ collection: 'articles', displayField: 'title', dataFields: ['author.name'] }],
+			'non-empty valid JSON',
+		],
+		[
+			[{ collection: 'articles', displayField: 'author', dataFields: ['author'] }],
+			'unsupported relational fields: author',
+		],
+		[
 			[{ collection: 'articles', displayField: 'title', searchFields: ['author'] }],
 			'relational',
+		],
+		[
+			[{ collection: 'articles', displayField: 'title', dataFields: ['tags', 'images'] }],
+			'unsupported relational fields: tags, images',
 		],
 		[[{ collection: 'articles', displayField: 'title', searchFields: ['key'] }], 'non-text'],
 	])('rejects unsupported collection configuration', (input, message) => {
@@ -154,6 +171,49 @@ describe('Reference configuration and snapshots', () => {
 })
 
 describe('Reference API and integrity', () => {
+	it('projects bare relation fields and keeps IDs, null, and empty arrays in snapshots', async () => {
+		const configuration = resolveReferenceCollections(
+			[
+				{
+					collection: 'articles',
+					displayField: 'title',
+					dataFields: ['author', 'category', 'image', 'comments'],
+				},
+			],
+			() => fields,
+		)
+		const get = vi.fn().mockResolvedValue({
+			data: {
+				data: [
+					{
+						key: 1,
+						title: 'Article one',
+						author: 'author-1',
+						category: 5,
+						image: 'file-1',
+						comments: [2, 7],
+					},
+					{
+						key: 2,
+						title: 'Article two',
+						author: null,
+						category: null,
+						image: null,
+						comments: [],
+					},
+				],
+			},
+		})
+		const results = await searchReferences({ get }, configuration.collections, 'article')
+		expect(configuration.errors).toEqual([])
+		const url = new URL(String(get.mock.calls[0]?.[0]), 'https://directus.test')
+		expect(url.searchParams.get('fields')).toBe('key,title,author,category,image,comments')
+		expect(results.map(({ reference }) => reference.data)).toEqual([
+			{ author: 'author-1', category: 5, image: 'file-1', comments: [2, 7] },
+			{ author: null, category: null, image: null, comments: [] },
+		])
+	})
+
 	it('searches explicit fields, tolerates an inaccessible collection, and ranks exact labels first', async () => {
 		const config = resolvedConfig()
 		const second = { ...config, collection: 'private', order: 1 }
