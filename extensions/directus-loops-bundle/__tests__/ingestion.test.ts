@@ -11,8 +11,9 @@ import type {
 } from '../src/loops-webhook-operation/services'
 import type { LoopsEnv } from '../src/shared/env.schema'
 
+import { isRecord } from '@onderwijsin/directus-extension-utils'
 import { loopsWebhookSchema } from '@onderwijsin/loops-core'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
 	createCampaignService: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock('@onderwijsin/loops-core', async (importOriginal) => {
 	return { ...actual, parseLoopsLmx: mocks.parseLoopsLmx }
 })
 
-import { createCampaignIngestion } from '../src/loops-webhook-operation/ingestion'
+import { ingestCampaignWebhook } from '../src/loops-webhook-operation/ingestion'
 import payload from './fixtures/campaign-email-sent.json'
 
 type CampaignEmailSent = Extract<LoopsWebhook, { eventName: 'campaign.email.sent' }>
@@ -85,7 +86,7 @@ type CreateClaim = (input: unknown) => Promise<CampaignRecord>
 type UpdateCampaign = (id: string, input: unknown) => Promise<void>
 type FindRecipient = (loopsEmailId: string) => Promise<{ id: string } | null>
 type CreateRecipient = (input: unknown) => Promise<{ id: string }>
-type ClaimStale = () => Promise<boolean>
+type ClaimRetry = (conditions: Map<string, unknown>, values: unknown) => Promise<boolean>
 type FetchEmailMessage = (emailMessageId: string) => Promise<unknown>
 type ParseLmx = (
 	lmx: string,
@@ -94,7 +95,7 @@ type ParseLmx = (
 
 type TestCampaignService = Pick<
 	CampaignService,
-	'readByQuery' | 'readOne' | 'createOne' | 'updateOne' | 'updateByQuery'
+	'readByQuery' | 'readOne' | 'createOne' | 'updateOne'
 > & { update: CampaignService['updateOne'] }
 type TestRecipientsService = Pick<RecipientsService, 'readByQuery' | 'createOne'> & {
 	create: RecipientsService['createOne']
@@ -105,6 +106,7 @@ interface TestDependencies {
 	users: UserService
 	loops: { getEmailMessage: FetchEmailMessage }
 	database: unknown
+	getSchema: () => Promise<object>
 	options: LoopsEnv
 	fetchEmailMessage: FetchEmailMessage
 	parseLmx: ParseLmx
@@ -146,98 +148,281 @@ const directusRecipient = (value: { id: string }): DirectusRecipient => ({
 
 const createDependencies = (
 	findCampaign: FindCampaign = vi.fn(async () => null),
-	createClaim: CreateClaim = vi.fn(async () => record('processing', now.toISOString())),
+	createClaim: CreateClaim = vi.fn(async () => record('processing', new Date().toISOString())),
 	updateCampaign: UpdateCampaign = vi.fn(async () => undefined),
 	findRecipient: FindRecipient = vi.fn(async () => null),
 	createRecipient: CreateRecipient = vi.fn(async () => ({ id: 'recipient-id' })),
 	fetchEmailMessage: FetchEmailMessage = vi.fn(async () => message),
 	parseLmx: ParseLmx = vi.fn(async (_lmx, _onDiagnostic) => ast),
-	claimStale: ClaimStale = vi.fn(async () => true),
-): TestDependencies => ({
-	campaigns: (() => {
-		let createdRecord: CampaignRecord | null = null
-		const readByQuery = vi.fn(async () => {
-			const existing = await findCampaign('', '')
-			return existing === null ? [] : [directusCampaign(existing)]
-		})
-		const createOne = vi.fn(async (input: unknown) => {
-			createdRecord = await createClaim(input)
-			return createdRecord.id
-		})
-		const updateOne = vi.fn(async (id: string, input: unknown) => {
-			await updateCampaign(id, input)
-			return id
-		})
-		const updateByQuery = vi.fn(async () =>
-			(await claimStale()) ? ['directus-campaign-id'] : [],
-		)
-		const service: TestCampaignService = {
-			readByQuery,
-			readOne: vi.fn(async () =>
-				directusCampaign(createdRecord ?? record('processing', now.toISOString())),
-			),
-			createOne,
-			updateOne,
-			updateByQuery,
-			update: updateOne,
+	claimRetry: ClaimRetry = vi.fn(async () => true),
+): TestDependencies => {
+	let persisted = record('processing', new Date().toISOString())
+	const save = (values: unknown) => {
+		if (!isRecord(values)) return
+		const { ingestion_status, processing_started_at } = values
+		persisted = {
+			...persisted,
+			ingestion_status:
+				typeof ingestion_status === 'string'
+					? ingestion_status
+					: persisted.ingestion_status,
+			processing_started_at:
+				processing_started_at instanceof Date
+					? processing_started_at.toISOString()
+					: persisted.processing_started_at,
 		}
-		return service
-	})(),
-	recipients: (() => {
-		const readByQuery = vi.fn(async () => {
-			const existing = await findRecipient('')
-			return existing === null ? [] : [directusRecipient(existing)]
-		})
-		const createOne = vi.fn(async (input: unknown) => (await createRecipient(input)).id)
-		const service: TestRecipientsService = { readByQuery, createOne, create: createOne }
-		return service
-	})(),
-	users: {} as UserService,
-	loops: { getEmailMessage: fetchEmailMessage },
-	database: (() => {
+	}
+	const updateOne = vi.fn(async (id: string, input: unknown) => {
+		await updateCampaign(id, input)
+		save(input)
+		return id
+	})
+	const createOne = vi.fn(async (input: unknown) => (await createRecipient(input)).id)
+	const table = vi.fn(() => {
+		const conditions = new Map<string, unknown>()
+		const matches = () => {
+			const fields = new Map<string, unknown>(Object.entries(persisted))
+			return [...conditions].every(
+				([field, value]) =>
+					fields.get(field) === (value instanceof Date ? value.toISOString() : value),
+			)
+		}
 		const query = {
-			where: vi.fn(() => query),
-			update: vi.fn(async () => ((await claimStale()) ? 1 : 0)),
+			where: (field: string, value: unknown) => {
+				conditions.set(field, value)
+				return query
+			},
+			forUpdate: () => query,
+			first: async () => (matches() ? { id: persisted.id } : undefined),
+			update: async (values: unknown) => {
+				if (!(await claimRetry(conditions, values)) || !matches()) return 0
+				save(values)
+				return 1
+			},
 		}
-		return vi.fn(() => query)
-	})(),
-	options: {
-		LOOPS_API_KEY: 'test-api-key',
-		LOOPS_CAMPAIGNS_COLLECTION: 'loops_campaigns',
-		LOOPS_CAMPAIGN_RECIPIENTS_COLLECTION: 'loops_campaign_recipients',
-		LOOPS_CAMPAIGN_PROCESSING_LEASE_MS: 300_000,
-		LOOPS_LMX_PARSING_MODE: 'best_effort',
-	} as LoopsEnv,
-	fetchEmailMessage,
-	parseLmx,
-	lmxParsingMode: 'best_effort',
-})
+		return query
+	})
+	return {
+		campaigns: {
+			readByQuery: vi.fn(async () => {
+				const existing = await findCampaign('', '')
+				if (!existing) return []
+				persisted = existing
+				return [directusCampaign(existing)]
+			}),
+			readOne: vi.fn(async () => directusCampaign(persisted)),
+			createOne: vi.fn(async (input: unknown) => {
+				persisted = await createClaim(input)
+				return persisted.id
+			}),
+			updateOne,
+			update: updateOne,
+		},
+		recipients: {
+			readByQuery: vi.fn(async () => {
+				const existing = await findRecipient('')
+				return existing === null ? [] : [directusRecipient(existing)]
+			}),
+			createOne,
+			create: createOne,
+		},
+		users: {} as UserService,
+		loops: { getEmailMessage: fetchEmailMessage },
+		database: Object.assign(table, {
+			transaction: (run: (transaction: typeof table) => Promise<unknown>) => run(table),
+		}),
+		getSchema: vi.fn(async () => ({})),
+		options: {
+			LOOPS_API_KEY: 'test-api-key',
+			LOOPS_CAMPAIGNS_COLLECTION: 'loops_campaigns',
+			LOOPS_CAMPAIGN_RECIPIENTS_COLLECTION: 'loops_campaign_recipients',
+			LOOPS_CAMPAIGN_RECIPIENTS_ENABLED: true,
+			LOOPS_CAMPAIGN_PROCESSING_LEASE_MS: 300_000,
+			LOOPS_LMX_PARSING_MODE: 'best_effort',
+		} as LoopsEnv,
+		fetchEmailMessage,
+		parseLmx,
+		lmxParsingMode: 'best_effort',
+	}
+}
 
-const ingestCampaignEmailSent = async (
-	event: CampaignEmailSent,
-	dependencies: TestDependencies,
-) => {
-	mocks.createCampaignService.mockResolvedValueOnce(dependencies.campaigns)
-	mocks.createRecipientsService.mockResolvedValueOnce(dependencies.recipients)
-	mocks.createUsersService.mockResolvedValueOnce(dependencies.users)
-	mocks.createLoopsClient.mockReturnValueOnce(dependencies.loops)
+const ingestCampaignEmailSent = (event: CampaignEmailSent, dependencies: TestDependencies) => {
+	mocks.createCampaignService.mockResolvedValue(dependencies.campaigns)
+	mocks.createRecipientsService.mockResolvedValue(dependencies.recipients)
+	mocks.createUsersService.mockResolvedValue(dependencies.users)
+	mocks.createLoopsClient.mockReturnValue(dependencies.loops)
 	mocks.parseLoopsLmx.mockImplementation(
 		async (lmx: string, options: { onDiagnostic: (diagnostic: LoopsLmxDiagnostic) => void }) =>
 			dependencies.parseLmx(lmx, options.onDiagnostic),
 	)
 	const context = {
 		database: dependencies.database,
-		getSchema: vi.fn(async () => ({})),
+		getSchema: dependencies.getSchema,
 		services: {},
 	} as unknown as OperationContext
-	const ingest = await createCampaignIngestion(context, {
+	return ingestCampaignWebhook(event, context, {
 		...dependencies.options,
 		LOOPS_LMX_PARSING_MODE: dependencies.lmxParsingMode,
 	})
-	return ingest(event)
 }
 
 describe('campaign ingestion', () => {
+	beforeEach(() => vi.clearAllMocks())
+
+	it('shares concurrent and repeated campaign-only deliveries before creating services', async () => {
+		const findCampaign = vi.fn(async () => null)
+		const dependencies = createDependencies(findCampaign)
+		dependencies.options.LOOPS_CAMPAIGNS_COLLECTION = 'cached_campaigns'
+		dependencies.options.LOOPS_CAMPAIGN_RECIPIENTS_ENABLED = false
+		const secondDelivery = {
+			...campaignEvent,
+			email: { ...campaignEvent.email, id: 'another-send' },
+		}
+
+		const [owner, concurrent] = await Promise.all([
+			ingestCampaignEmailSent(campaignEvent, dependencies),
+			ingestCampaignEmailSent(secondDelivery, dependencies),
+		])
+		const repeated = await ingestCampaignEmailSent(secondDelivery, dependencies)
+
+		expect(owner).toMatchObject({ claimedCampaign: true, recipientId: null, status: 'success' })
+		expect(concurrent).toEqual({ ...owner, claimedCampaign: false, status: 'processing' })
+		expect(repeated).toEqual({ ...owner, claimedCampaign: false })
+		expect(findCampaign).toHaveBeenCalledOnce()
+		expect(dependencies.getSchema).toHaveBeenCalledOnce()
+		expect(dependencies.fetchEmailMessage).toHaveBeenCalledOnce()
+		expect(mocks.createRecipientsService).not.toHaveBeenCalled()
+		expect(mocks.createUsersService).not.toHaveBeenCalled()
+	})
+
+	it.each(['success', 'failure'])(
+		'recovers a stalled local lease and discards a late %s',
+		async (lateOutcome) => {
+			vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] })
+			vi.setSystemTime(now)
+			try {
+				const findCampaign = vi
+					.fn<FindCampaign>()
+					.mockResolvedValueOnce(null)
+					.mockResolvedValueOnce(record('processing', now.toISOString()))
+				const fetchEmailMessage = vi
+					.fn<FetchEmailMessage>()
+					.mockImplementationOnce(async () => {
+						await new Promise<void>((resolve) => setTimeout(resolve, 200))
+						if (lateOutcome === 'failure')
+							throw new Error('Original attempt failed late')
+						return message
+					})
+					.mockImplementationOnce(async () => {
+						if (lateOutcome === 'success') {
+							await new Promise<void>((resolve) => setTimeout(resolve, 100))
+						}
+						return message
+					})
+				const dependencies = createDependencies(
+					findCampaign,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					fetchEmailMessage,
+				)
+				dependencies.options.LOOPS_CAMPAIGNS_COLLECTION =
+					'recover_stalled_campaign_' + lateOutcome
+				dependencies.options.LOOPS_CAMPAIGN_RECIPIENTS_ENABLED = false
+				dependencies.options.LOOPS_CAMPAIGN_PROCESSING_LEASE_MS = 100
+
+				const original = ingestCampaignEmailSent(campaignEvent, dependencies)
+				const originalOutcome = original.catch((error: unknown) => error)
+				await vi.advanceTimersByTimeAsync(0)
+
+				await expect(
+					ingestCampaignEmailSent(campaignEvent, dependencies),
+				).resolves.toMatchObject({
+					claimedCampaign: false,
+					status: 'processing',
+				})
+				expect(findCampaign).toHaveBeenCalledOnce()
+
+				await vi.advanceTimersByTimeAsync(101)
+				const retry = ingestCampaignEmailSent(campaignEvent, dependencies)
+				await vi.advanceTimersByTimeAsync(99)
+				await expect(originalOutcome).resolves.toMatchObject({
+					claimedCampaign: false,
+					status: lateOutcome === 'success' ? 'processing' : 'success',
+				})
+				if (lateOutcome === 'success') {
+					await expect(
+						ingestCampaignEmailSent(campaignEvent, dependencies),
+					).resolves.toMatchObject({
+						claimedCampaign: false,
+						status: 'processing',
+					})
+				}
+
+				await vi.advanceTimersByTimeAsync(1)
+				await expect(retry).resolves.toMatchObject({
+					claimedCampaign: true,
+					status: 'success',
+				})
+				expect(dependencies.campaigns.update).toHaveBeenCalledOnce()
+				await expect(
+					ingestCampaignEmailSent(campaignEvent, dependencies),
+				).resolves.toMatchObject({
+					claimedCampaign: false,
+					status: 'success',
+				})
+				expect(findCampaign).toHaveBeenCalledTimes(2)
+			} finally {
+				vi.useRealTimers()
+			}
+		},
+	)
+
+	it('allows a later delivery to reclaim a failed campaign-only ingestion', async () => {
+		const startedAt = now.toISOString()
+		const failed = record('failed', startedAt)
+		const findCampaign = vi
+			.fn<FindCampaign>()
+			.mockResolvedValueOnce(null)
+			.mockResolvedValue(failed)
+		const fetchEmailMessage = vi
+			.fn<FetchEmailMessage>()
+			.mockRejectedValueOnce(new Error('Loops unavailable'))
+			.mockResolvedValueOnce(message)
+		const claimRetry = vi.fn<ClaimRetry>(async (conditions) => {
+			const observedLease = conditions.get('processing_started_at')
+			return (
+				conditions.get('id') === failed.id &&
+				conditions.get('ingestion_status') === 'failed' &&
+				observedLease instanceof Date &&
+				observedLease.toISOString() === startedAt
+			)
+		})
+		const dependencies = createDependencies(
+			findCampaign,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			fetchEmailMessage,
+			undefined,
+			claimRetry,
+		)
+		dependencies.options.LOOPS_CAMPAIGNS_COLLECTION = 'retryable_campaigns'
+		dependencies.options.LOOPS_CAMPAIGN_RECIPIENTS_ENABLED = false
+
+		await expect(ingestCampaignEmailSent(campaignEvent, dependencies)).rejects.toThrow(
+			'Loops unavailable',
+		)
+		await expect(ingestCampaignEmailSent(campaignEvent, dependencies)).resolves.toMatchObject({
+			campaignId: failed.id,
+			claimedCampaign: true,
+			recipientId: null,
+			status: 'success',
+		})
+		expect(fetchEmailMessage).toHaveBeenCalledTimes(2)
+	})
 	it('claims, fetches, parses, persists, and completes a new campaign', async () => {
 		const dependencies = createDependencies()
 
@@ -441,7 +626,8 @@ describe('campaign ingestion', () => {
 
 		await ingestCampaignEmailSent(campaignEvent, dependencies)
 
-		expect(mocks.createCampaignService).toHaveBeenLastCalledWith(
+		expect(mocks.createCampaignService).toHaveBeenNthCalledWith(
+			1,
 			expect.objectContaining({ database: dependencies.database }),
 			'loops_campaigns',
 			expect.anything(),

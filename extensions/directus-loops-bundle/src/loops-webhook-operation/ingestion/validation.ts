@@ -1,9 +1,8 @@
 import type { DirectusCampaign } from '../services'
+import type { CampaignIngestionResult } from './types'
 
 import { InvalidPayloadError } from '@directus/errors'
 import { loopsLmxAstSchema, type LoopsLmxAst } from '@onderwijsin/loops-core'
-
-import { type CampaignIngestionStatus } from './types'
 
 /**
  * Validates the parser output before it becomes durable archive data.
@@ -30,8 +29,19 @@ export const isFreshProcessingClaim = (
 	processingLeaseMs: number,
 ): boolean => {
 	if (record.ingestion_status !== 'processing' || !record.processing_started_at) return false
-	const startedAt = Date.parse(record.processing_started_at)
-	return Number.isFinite(startedAt) && now.getTime() - startedAt < processingLeaseMs
+	return isFreshLease(record.processing_started_at, now, processingLeaseMs)
+}
+
+/**
+ * Checks the age of a persisted lease timestamp against the processing window.
+ * @param startedAt - Persisted lease timestamp.
+ * @param now - Current time.
+ * @param leaseMs - Lease duration in milliseconds.
+ * @returns Whether the lease is still fresh.
+ */
+export function isFreshLease(startedAt: string, now: Date, leaseMs: number): boolean {
+	const start = Date.parse(startedAt)
+	return Number.isFinite(start) && now.getTime() - start < leaseMs
 }
 
 /**
@@ -45,11 +55,24 @@ export const failureMessage = (error: unknown): string => {
 }
 
 /**
- * Normalizes a persisted status to the ingestion result contract.
- * @param value - Persisted status.
- * @returns Normalized ingestion status.
+ * Reports an observed campaign without crediting this delivery for its archive.
+ * @param campaign - Campaign ID and persisted status.
+ * @param recipientId - Recipient recorded for this delivery.
+ * @returns The campaign outcome for a delivery that did not finish the archive.
  */
-export const materializedStatus = (value: string | null | undefined): CampaignIngestionStatus => {
-	if (value === 'success' || value === 'partial' || value === 'failed') return value
-	return 'processing'
+export function observedCampaign(
+	campaign: Pick<DirectusCampaign, 'id' | 'ingestion_status'>,
+	recipientId: string | null = null,
+): CampaignIngestionResult {
+	const status = campaign.ingestion_status
+	return {
+		ignored: false,
+		claimedCampaign: false,
+		campaignId: campaign.id,
+		recipientId,
+		status:
+			status === 'success' || status === 'partial' || status === 'failed'
+				? status
+				: 'processing',
+	}
 }

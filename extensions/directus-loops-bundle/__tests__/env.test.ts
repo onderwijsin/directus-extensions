@@ -18,6 +18,7 @@ describe('Loops environment configuration', () => {
 
 		expect(options).toMatchObject({
 			LOOPS_SYNC_ENABLED: true,
+			LOOPS_CAMPAIGN_RECIPIENTS_ENABLED: true,
 			LOOPS_WEBHOOK_EVENT_ALLOWLIST: ['campaign.email.sent', 'contact.deleted'],
 			LOOPS_LMX_PARSING_MODE: 'best_effort',
 			LOOPS_API_BASE_URL: 'https://app.loops.so',
@@ -31,6 +32,7 @@ describe('Loops environment configuration', () => {
 			LOOPS_WEBHOOK_EVENT_ALLOWLIST: ['testing.testEvent'],
 			LOOPS_LMX_PARSING_MODE: 'strict',
 			LOOPS_SYNC_ENABLED: false,
+			LOOPS_CAMPAIGN_RECIPIENTS_ENABLED: false,
 			LOOPS_SYNC_ENABLED_FIELD: 'marketing_opt_in',
 		})
 
@@ -38,6 +40,7 @@ describe('Loops environment configuration', () => {
 			LOOPS_WEBHOOK_EVENT_ALLOWLIST: ['testing.testEvent'],
 			LOOPS_LMX_PARSING_MODE: 'strict',
 			LOOPS_SYNC_ENABLED: false,
+			LOOPS_CAMPAIGN_RECIPIENTS_ENABLED: false,
 			LOOPS_SYNC_ENABLED_FIELD: 'marketing_opt_in',
 		})
 	})

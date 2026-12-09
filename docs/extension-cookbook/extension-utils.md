@@ -316,8 +316,9 @@ collections, and deletes the exact key derived from the mutated collection. Dele
 and logged on failure. Use a Redis-backed cache when invalidation must be visible across Directus
 processes.
 
-The server export also exposes `CacheEnv`, `CacheOptions` (`ttl` must be finite and positive, with
-an optional Redis `namespace`), `WithCacheOptions` (`cache` plus `key`), `CollectionInput`, and
+The server export also exposes `CacheEnv`, `CacheOptions` (`ttl` must be finite and positive,
+`maxKeys` is an optional positive safe integer for local caches, and `namespace` is optional for
+Redis), `WithCacheOptions` (`cache` plus `key`), `CollectionInput`, and
 `CollectionCacheInvalidationOptions`.
 
 Include `cacheConfig` when extension options combine cache settings with other shared configuration;

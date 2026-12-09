@@ -1,5 +1,12 @@
-import type { CampaignService, DirectusCampaign } from '../services'
-import type { CampaignClaimInput, CampaignEmailSent, CampaignIngestionDependencies } from './types'
+import type { DirectusCampaign } from '../services'
+import type {
+	CampaignArchiveUpdate,
+	CampaignClaim,
+	CampaignClaimInput,
+	CampaignEmailSent,
+	CampaignIngestionDependencies,
+	CampaignLease,
+} from './types'
 
 import { InternalServerError, InvalidPayloadError } from '@directus/errors'
 import { isDefined, attempt } from '@onderwijsin/directus-extension-utils'
@@ -21,7 +28,7 @@ const campaignFields = [
  * @param loopsEmailMessageId - Loops email-message identifier.
  * @returns The matching campaign, if present.
  */
-export const findCampaignByIdentity = async (
+const findCampaignByIdentity = async (
 	dependencies: CampaignIngestionDependencies,
 	loopsCampaignId: string,
 	loopsEmailMessageId: string,
@@ -41,49 +48,74 @@ export const findCampaignByIdentity = async (
 }
 
 /**
- * Creates and reads back a campaign processing claim.
- * @param dependencies - Campaign persistence dependencies.
- * @param input - Campaign claim fields.
- * @returns The validated campaign record.
+ * Creates an owned claim using the timestamp precision actually stored by the database.
+ * @param record - Persisted campaign record.
+ * @returns The campaign and its processing lease.
  */
-export const createCampaignClaim = async (
-	dependencies: CampaignIngestionDependencies,
-	input: CampaignClaimInput,
-) => {
-	const id = await dependencies.campaigns.createOne(input)
-	return await dependencies.campaigns.readOne(id)
+function claimFromWrite(record: DirectusCampaign): CampaignClaim {
+	if (record.ingestion_status !== 'processing' || !record.processing_started_at) {
+		return { record, lease: null }
+	}
+	return { record, lease: { campaignId: record.id, startedAt: record.processing_started_at } }
 }
+
 /**
- * Atomically reclaims a stale campaign processing lease.
- * @param campaigns - Directus Service for campaigns collection
- * @param id - Directus campaign identifier.
- * @param expectedProcessingStartedAt - Previously observed lease timestamp.
+ * Atomically reclaims a failed campaign or a stale processing lease.
+ * @param dependencies - Campaign persistence dependencies.
+ * @param record - Previously observed campaign record.
  * @param processingStartedAt - Replacement lease timestamp.
- * @returns Whether this request won the reclaim race.
+ * @returns The campaign with the replacement lease, or null if another attempt won.
  */
-export const claimStaleCampaign = async (
-	campaigns: CampaignService,
-	id: string,
-	expectedProcessingStartedAt: string,
+const reclaimCampaign = async (
+	dependencies: CampaignIngestionDependencies,
+	record: DirectusCampaign,
 	processingStartedAt: string,
-): Promise<boolean> => {
-	const updated = await campaigns.updateByQuery(
-		{
-			filter: {
-				_and: [
-					{ id: { _eq: id } },
-					{ processing_started_at: { _eq: expectedProcessingStartedAt } },
-					{ ingestion_status: { _eq: 'processing' } },
-				],
-			},
-		},
-		{
-			ingestion_status: 'processing',
-			ingestion_error: null,
-			processing_started_at: processingStartedAt,
-		},
-	)
-	return updated.length > 0
+): Promise<DirectusCampaign | null> => {
+	const expectedStartedAt = record.processing_started_at && new Date(record.processing_started_at)
+	// ItemsService.updateByQuery selects keys before updating. Keep the lease check in the UPDATE.
+	return dependencies.database.transaction(async (transaction) => {
+		const updated = await transaction(dependencies.options.LOOPS_CAMPAIGNS_COLLECTION)
+			.where('id', record.id)
+			.where('ingestion_status', record.ingestion_status)
+			.where('processing_started_at', expectedStartedAt)
+			.update({
+				ingestion_status: 'processing',
+				ingestion_error: null,
+				processing_started_at: new Date(processingStartedAt),
+			})
+		if (updated === 0) return null
+
+		const campaigns = await dependencies.createCampaignService(transaction)
+		return campaigns.readOne(record.id, { fields: campaignFields })
+	})
+}
+
+/**
+ * Saves an archive outcome only while the attempt owns the processing lease.
+ * @param dependencies - Campaign persistence dependencies.
+ * @param lease - Lease owned by the attempt.
+ * @param update - Completed or failed archive fields.
+ * @returns Whether the outcome was committed.
+ */
+export function finishCampaignClaim(
+	dependencies: CampaignIngestionDependencies,
+	lease: CampaignLease,
+	update: CampaignArchiveUpdate,
+): Promise<boolean> {
+	return dependencies.database.transaction(async (transaction) => {
+		const held = await transaction(dependencies.options.LOOPS_CAMPAIGNS_COLLECTION)
+			.where('id', lease.campaignId)
+			.where('ingestion_status', 'processing')
+			.where('processing_started_at', new Date(lease.startedAt))
+			.forUpdate()
+			.first('id')
+		if (!held) return false
+
+		// Keep Directus field conversion and item hooks on the same connection as the lease check.
+		const campaigns = await dependencies.createCampaignService(transaction)
+		await campaigns.updateOne(lease.campaignId, update)
+		return true
+	})
 }
 
 /**
@@ -97,7 +129,7 @@ export const claimCampaign = async (
 	event: CampaignEmailSent,
 	dependencies: CampaignIngestionDependencies,
 	now: Date,
-): Promise<{ record: DirectusCampaign; owner: boolean; startedAt: string }> => {
+): Promise<CampaignClaim> => {
 	const startedAt = now.toISOString()
 	const processingLeaseMs = dependencies.options.LOOPS_CAMPAIGN_PROCESSING_LEASE_MS
 
@@ -130,15 +162,13 @@ export const claimCampaign = async (
 			existing.ingestion_status === 'partial' ||
 			isFreshProcessingClaim(existing, now, processingLeaseMs)
 		) {
-			return { record: existing, owner: false, startedAt }
+			return { record: existing, lease: null }
 		}
 
-		const reclaimed = await claimStaleCampaign(
-			dependencies.campaigns,
-			existing.id,
-			existing.processing_started_at ?? '',
-			startedAt,
-		)
+		if (existing.ingestion_status !== 'failed' && existing.ingestion_status !== 'processing') {
+			return { record: existing, lease: null }
+		}
+		const reclaimed = await reclaimCampaign(dependencies, existing, startedAt)
 		if (!reclaimed) {
 			// Check if there was a race condition on the reclaim
 			const current = await findCampaignByIdentity(
@@ -146,13 +176,27 @@ export const claimCampaign = async (
 				event.campaignId,
 				event.email.emailMessageId,
 			)
-			if (current) return { record: current, owner: false, startedAt }
+			if (current) return { record: current, lease: null }
 			throw new InternalServerError()
 		}
-		return { record: existing, owner: true, startedAt }
+		// A coarse database timestamp can round a very short stale lease back to its previous value.
+		if (
+			existing.ingestion_status === 'processing' &&
+			reclaimed.processing_started_at === existing.processing_started_at
+		) {
+			return { record: reclaimed, lease: null }
+		}
+		return claimFromWrite(reclaimed)
 	}
 
-	const { data: record, error } = await attempt(() => createCampaignClaim(dependencies, input))
+	const { data: record, error } = await attempt(() =>
+		dependencies.database.transaction(async (transaction) => {
+			// Read back the stored timestamp before another attempt can replace the new lease.
+			const campaigns = await dependencies.createCampaignService(transaction)
+			const id = await campaigns.createOne(input)
+			return campaigns.readOne(id, { fields: campaignFields })
+		}),
+	)
 
 	if (error || !record) {
 		// Check whether a race condition applied on claim
@@ -161,9 +205,9 @@ export const claimCampaign = async (
 			event.campaignId,
 			event.email.emailMessageId,
 		)
-		if (racedRecord) return { record: racedRecord, owner: false, startedAt }
+		if (racedRecord) return { record: racedRecord, lease: null }
 		throw error
 	}
 
-	return { record, owner: true, startedAt }
+	return claimFromWrite(record)
 }

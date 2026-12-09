@@ -4,15 +4,29 @@ import type { LoopsClient } from 'loops'
 import type { LoopsEnv } from '../../shared/env.schema'
 import type { UserService, CampaignService, DirectusCampaign, RecipientsService } from '../services'
 
-import { z } from 'zod'
-
 export type CampaignEmailSent = Extract<LoopsWebhook, { eventName: 'campaign.email.sent' }>
 
-export const rawLmxSchema = z.object({ lmx: z.string() })
+export type CompletedCampaignStatus = 'success' | 'partial'
+export type CampaignIngestionStatus = 'processing' | CompletedCampaignStatus | 'failed'
 
-const ingestionStatus = ['processing', 'success', 'partial', 'failed'] as const
+export interface CampaignLease {
+	campaignId: string
+	startedAt: string
+}
 
-export type CampaignIngestionStatus = (typeof ingestionStatus)[number]
+export interface CampaignClaim {
+	record: DirectusCampaign
+	lease: CampaignLease | null
+}
+
+export interface CampaignDelivery {
+	claim: CampaignClaim
+	finish: () => Promise<CampaignIngestionResult>
+}
+
+export type CampaignArchiveUpdate = Partial<DirectusCampaign> & {
+	ingestion_status: CompletedCampaignStatus | 'failed'
+}
 
 export type CampaignClaimInput = Pick<
 	DirectusCampaign,
@@ -25,10 +39,15 @@ export type CampaignClaimInput = Pick<
 	processing_started_at: string
 }
 
-export interface CampaignIngestionDependencies {
-	campaigns: CampaignService
+export interface RecipientPersistenceDependencies {
 	recipients: RecipientsService
 	users: UserService
+}
+
+export interface CampaignIngestionDependencies {
+	campaigns: CampaignService
+	createCampaignService: (database: OperationContext['database']) => Promise<CampaignService>
+	recipientPersistence: RecipientPersistenceDependencies | null
 	loops: LoopsClient
 	database: OperationContext['database']
 	options: LoopsEnv

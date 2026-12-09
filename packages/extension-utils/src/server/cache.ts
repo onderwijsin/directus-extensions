@@ -24,6 +24,8 @@ export type CacheEnv = z.input<typeof cacheConfigSchema>
 export interface CacheOptions {
 	/** Default cache entry time-to-live in milliseconds. */
 	ttl: number
+	/** Maximum number of entries in a process-local cache. */
+	maxKeys?: number
 	/** Namespace used for the cache keys. */
 	namespace?: string
 }
@@ -74,6 +76,7 @@ export interface CollectionCacheInvalidationOptions {
  * @param options - Cache initialization options.
  * @returns A configured cache instance, or null when caching is disabled.
  * @throws {TypeError} When the configured TTL is not a finite positive number.
+ * @throws {TypeError} When the local cache entry limit is not a positive safe integer.
  * @throws {Error} When Redis is selected without a valid Redis connection configuration.
  *
  * @example
@@ -105,9 +108,14 @@ export function initializeCache(env: CacheEnv, options: CacheOptions): Cache | n
 	}
 
 	if (storage === 'memory') {
+		const { maxKeys } = options
+		if (maxKeys !== undefined && (!Number.isSafeInteger(maxKeys) || maxKeys <= 0)) {
+			throw new TypeError('Local cache maxKeys must be a positive safe integer')
+		}
 		return createCache({
 			type: 'local',
 			ttl: options.ttl,
+			...(maxKeys === undefined ? {} : { maxKeys }),
 		})
 	}
 

@@ -1,8 +1,7 @@
 /**
  * Coordinates Loops schema and policy provisioning at Directus startup.
  *
- * The user profile schema is optional and follows LOOPS_SYNC_ENABLED. Campaign and recipient
- * schemas remain available independently for webhook campaign archiving.
+ * The user profile and campaign recipient schemas are independently optional.
  */
 import type { HookExtensionContext } from '@directus/types'
 import type { RegisterFunctions } from '@onderwijsin/directus-extension-utils/types'
@@ -107,6 +106,12 @@ export function registerLoopsStartup(
 			})
 		}
 
+		const campaignDefinition = validateSchemaDefinition(campaignsSchema)
+		if (!options.LOOPS_CAMPAIGN_RECIPIENTS_ENABLED) {
+			campaignDefinition.fields = campaignDefinition.fields.filter(
+				(field) => field.field !== 'recipients',
+			)
+		}
 		await ensureDirectusSchema({
 			id: EXTENSION_ID,
 			database: context.database,
@@ -115,10 +120,12 @@ export function registerLoopsStartup(
 			services: context.services,
 			definition: withCollectionIdentity(
 				options.LOOPS_CAMPAIGNS_COLLECTION,
-				validateSchemaDefinition(campaignsSchema),
+				campaignDefinition,
 			),
 			options: { lockProvider, abortOnError: options.LOOPS_SCHEMA_ABORT_ON_ERROR },
 		})
+		if (!options.LOOPS_CAMPAIGN_RECIPIENTS_ENABLED) return
+
 		await ensureDirectusSchema({
 			id: EXTENSION_ID,
 			database: context.database,
@@ -168,13 +175,19 @@ export function registerLoopsStartup(
 				services: context.services,
 				definition: {
 					...definition,
-					permissions: definition.permissions.map((permission) => ({
-						...permission,
-						collection:
-							permission.collection === 'loops_campaigns'
-								? options.LOOPS_CAMPAIGNS_COLLECTION
-								: options.LOOPS_CAMPAIGN_RECIPIENTS_COLLECTION,
-					})),
+					permissions: definition.permissions
+						.filter(
+							(permission) =>
+								options.LOOPS_CAMPAIGN_RECIPIENTS_ENABLED ||
+								permission.collection === 'loops_campaigns',
+						)
+						.map((permission) => ({
+							...permission,
+							collection:
+								permission.collection === 'loops_campaigns'
+									? options.LOOPS_CAMPAIGNS_COLLECTION
+									: options.LOOPS_CAMPAIGN_RECIPIENTS_COLLECTION,
+						})),
 				},
 				options: { lockProvider, abortOnError: options.LOOPS_SCHEMA_ABORT_ON_ERROR },
 			})

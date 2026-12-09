@@ -129,6 +129,8 @@ services:
       SLUGGERNAUT_REDIRECTS_COLLECTION: redirects
       LOOPS_ENABLED: 'true'
       LOOPS_SYNC_ENABLED: 'true'
+      # Exercise campaign archiving without a recipient collection by default.
+      LOOPS_CAMPAIGN_RECIPIENTS_ENABLED: ${DIRECTUS_E2E_LOOPS_CAMPAIGN_RECIPIENTS_ENABLED:-false}
       LOOPS_API_KEY: e2e-unused-api-key
       LOOPS_API_BASE_URL: http://loops-mock:3000
       LOOPS_WEBHOOK_SIGNING_SECRET: whsec_ZGlyZWN0dXMtbG9vcHMtZTJlLXNlY3JldA==
