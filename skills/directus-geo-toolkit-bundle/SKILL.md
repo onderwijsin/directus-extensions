@@ -72,7 +72,7 @@ order. Operations do not fetch existing records, write to the database or mutate
 
 To enrich an item before Directus saves it:
 
-1. Create the source and destination fields in your collection.
+1. Create the source field and the destination fields you want to populate in each collection.
 2. Create an Event Hook **Filter (Blocking)** Flow for item create/update.
 3. Add the desired operation and bind `payload` to `{{ $trigger.payload }}`.
 4. When chaining, bind each subsequent operation's `payload` to the preceding operation's key, for
@@ -128,8 +128,8 @@ undefined and the exact empty string (`""`) count as empty. For extraction, `mis
 separately controls absent components within an otherwise valid address.
 
 Source and destination keys must be direct field names, with destinations distinct from the source.
-Nested paths and prototype keys are rejected. Operations do not consult the collection schema or
-create fields: configure destinations that exist and have the appropriate Directus types.
+Nested paths and prototype keys are rejected. Create destination fields with the appropriate
+Directus types before running a Flow.
 
 Invalid options, malformed items and invalid present sources reject the operation. Every item in an
 array is processed without batching or an item-count limit. Batch errors identify the item index; no
@@ -143,12 +143,13 @@ Completion value. Provider credentials are unnecessary for extraction.
 
 Use the [shared Flow options](#flow-transforms) together with these extraction options:
 
-| Option             | Default        | Behavior                                                                                                                                      |
-| ------------------ | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inputField`       | `address_data` | Direct field containing the saved address.                                                                                                    |
-| `outputs`          | mappings below | In a supplied object, omitted keys and falsy values (null, false, 0, empty string) disable outputs. Leaving outputs unset uses all defaults.  |
-| `missingComponent` | `null`         | A valid address lacks an enabled component: null writes null, skip leaves its destination unchanged, error rejects; applied before overwrite. |
-| `countryCodeCase`  | `upper`        | `upper`, `lower` or `preserve`.                                                                                                               |
+| Option             | Default        | Behavior                                                                                                                                        |
+| ------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inputField`       | `address_data` | Direct field containing the saved address.                                                                                                      |
+| `outputs`          | mappings below | In a supplied object, omitted keys and falsy values (null, false, 0, empty string) disable outputs. Leaving outputs unset uses all defaults.    |
+| `introspectSchema` | `true`         | Filters mappings to fields in the triggering collection. Set to `false` to use all enabled mappings. Omitted and `null` values use the default. |
+| `missingComponent` | `null`         | A valid address lacks an enabled component: null writes null, skip leaves its destination unchanged, error rejects; applied before overwrite.   |
+| `countryCodeCase`  | `upper`        | `upper`, `lower` or `preserve`.                                                                                                                 |
 
 ### Output fields
 
@@ -156,9 +157,19 @@ Default mappings: `formattedAddress → formatted_address`, `address → address
 `houseNumber → house_number`, `city → city`, `postcode → postal_code`,
 `municipality → municipality`, `district → district`, `region → region`, `country → country`,
 `countryCode → country_code`, `longitude → longitude`, `latitude → latitude`,
-`point → location_geopoint`. Extraction destinations must also be unique. Directus 12.2 ignores
-nonexistent collection fields when persisting the returned payload; existing fields remain subject
-to type validation and permissions.
+`point → location_geopoint`. Extraction destinations must also be unique.
+
+One mapper can serve several collections in a blocking item Flow. On each run, the operation uses
+`$trigger.collection` to find the schema and skips mappings whose destination fields are absent. The
+same filtering applies when clearing a null source and before applying the `missingComponent`
+policy. Other fields from the incoming payload are preserved.
+
+Set `"introspectSchema": false` in the operation options or turn off **Filter outputs by collection
+schema** to use all enabled mappings. The operation also uses the full mapper when the trigger
+provides no collection that can be resolved in the schema. Existing fields remain subject to
+Directus type validation and permissions. On Directus 12.4.1, an update filter that returns an
+absent field can cause a `FORBIDDEN` error for non-admin users, even with wildcard field access.
+[Directus 12.4.1 update access check](https://github.com/directus/directus/blob/v12.4.1/api/src/services/items.ts#L757-L794).
 
 ### Supported address sources
 
