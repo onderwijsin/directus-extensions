@@ -10,7 +10,7 @@ import { mapboxFeatureSchema } from '../src/mapbox-address-interface/utils/respo
 import { feature } from './fixtures/address'
 
 describe('Extract Geolocation Data filter Flow', () => {
-	it('persists the complete transformed create payload and preserves partial updates', async () => {
+	it('shares one mapper across collections, preserves partial updates and clears existing destinations', async () => {
 		const request = ofetch.create({
 			baseURL: process.env.DIRECTUS_E2E_URL,
 			headers: { Authorization: `Bearer ${process.env.DIRECTUS_E2E_TOKEN}` },
@@ -24,29 +24,37 @@ describe('Extract Geolocation Data filter Flow', () => {
 			},
 		})
 		const collection = `geo_extract_${randomUUID().replaceAll('-', '')}`
+		const compactCollection = `${collection}_compact`
+		const createdCollections: string[] = []
 		const flow = randomUUID()
 		const operation = randomUUID()
 		const address = normalizeFeature(
 			mapboxFeatureSchema.parse(feature),
 			interfaceOptionsSchema.parse({}),
 		)
-		await request('/collections', {
-			method: 'POST',
-			body: {
-				collection,
-				meta: {},
-				schema: {},
-			},
-		})
+		const commonFields = [
+			{ field: 'title', type: 'string', meta: { interface: 'input' } },
+			{ field: 'address_data', type: 'json', meta: { interface: 'input-code' } },
+			{ field: 'city', type: 'string', meta: { interface: 'input' } },
+		]
+		const extraFields = [
+			{ field: 'street', type: 'string', meta: { interface: 'input' } },
+			{ field: 'district', type: 'string', meta: { interface: 'input' } },
+			{ field: 'location_geopoint', type: 'geometry.Point', meta: { interface: 'map' } },
+		]
 		try {
-			for (const field of [
-				{ field: 'title', type: 'string', meta: { interface: 'input' } },
-				{ field: 'address_data', type: 'json', meta: { interface: 'input-code' } },
-				{ field: 'city', type: 'string', meta: { interface: 'input' } },
-				{ field: 'street', type: 'string', meta: { interface: 'input' } },
-				{ field: 'location_geopoint', type: 'geometry.Point', meta: { interface: 'map' } },
+			for (const { name, fields } of [
+				{ name: collection, fields: [...commonFields, ...extraFields] },
+				{ name: compactCollection, fields: commonFields },
 			]) {
-				await request(`/fields/${collection}`, { method: 'POST', body: field })
+				await request('/collections', {
+					method: 'POST',
+					body: { collection: name, meta: {}, schema: {} },
+				})
+				createdCollections.push(name)
+				for (const field of fields) {
+					await request(`/fields/${name}`, { method: 'POST', body: field })
+				}
 			}
 			await request('/flows', {
 				method: 'POST',
@@ -58,7 +66,7 @@ describe('Extract Geolocation Data filter Flow', () => {
 					options: {
 						type: 'filter',
 						scope: ['items.create', 'items.update'],
-						collections: [collection],
+						collections: createdCollections,
 						return: '$last',
 					},
 				},
@@ -77,11 +85,12 @@ describe('Extract Geolocation Data filter Flow', () => {
 						options: {
 							payload: '{{ $trigger.payload }}',
 							overwrite: 'preserve-input',
+							missingComponent: 'error',
 							outputs: {
 								city: 'city',
 								street: 'street',
+								district: 'district',
 								point: 'location_geopoint',
-								country: 'nonexistent_field',
 							},
 						},
 					},
@@ -107,12 +116,12 @@ describe('Extract Geolocation Data filter Flow', () => {
 							body: { title: 'Office', address_data: address, city: 'Manual city' },
 						}),
 					)
-				expect(created.data).not.toHaveProperty('nonexistent_field')
 				expect(created.data).toMatchObject({
 					title: 'Office',
 					address_data: address,
 					city: 'Manual city',
 					street: address.components.street,
+					district: address.components.district,
 					location_geopoint: address.geometry,
 				})
 				const updated = await request<unknown>(`/items/${collection}/${created.data.id}`, {
@@ -128,11 +137,35 @@ describe('Extract Geolocation Data filter Flow', () => {
 						location_geopoint: address.geometry,
 					},
 				})
+
+				const compactAddress = {
+					...address,
+					components: { ...address.components, district: null },
+				}
+				const compact = z.object({ data: z.looseObject({ id: z.number() }) }).parse(
+					await request(`/items/${compactCollection}`, {
+						method: 'POST',
+						body: { title: 'Annex', address_data: compactAddress },
+					}),
+				)
+				expect(compact.data).toMatchObject({ title: 'Annex', city: 'Example City' })
+				const cleared = await request<unknown>(
+					`/items/${compactCollection}/${compact.data.id}`,
+					{
+						method: 'PATCH',
+						body: { address_data: null },
+					},
+				)
+				expect(cleared).toMatchObject({
+					data: { title: 'Annex', address_data: null, city: null },
+				})
 			} finally {
 				await request(`/flows/${flow}`, { method: 'DELETE' })
 			}
 		} finally {
-			await request(`/collections/${collection}`, { method: 'DELETE' })
+			for (const name of createdCollections) {
+				await request(`/collections/${name}`, { method: 'DELETE' })
+			}
 		}
 	})
 })

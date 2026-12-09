@@ -53,6 +53,7 @@ export const extractionOptionsSchema = z
 		payload: z.unknown().optional(),
 		inputField: fieldKey.default('address_data'),
 		outputs: outputsSchema.default(() => ({ ...defaultOutputs })),
+		introspectSchema: z.boolean().nullable().default(true),
 		overwrite: z.enum(['replace', 'fill-empty', 'preserve-input']).default('replace'),
 		missingInput: z.enum(['skip', 'error']).default('skip'),
 		nullInput: z.enum(['clear', 'skip', 'error']).default('clear'),

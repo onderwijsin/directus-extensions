@@ -52,7 +52,18 @@ export default defineOperationApp({
 				interface: 'input-code',
 				options: { language: 'json' },
 				width: 'full',
-				note: 'Map components to existing collection field keys. In this object, omit a component or use null, false, 0 or an empty string to disable it.',
+				note: 'Map components to collection field keys. Omit a component or use null, false, 0 or an empty string to disable it.',
+			},
+		},
+		{
+			field: 'introspectSchema',
+			name: 'Filter outputs by collection schema',
+			type: 'boolean',
+			schema: { default_value: true },
+			meta: {
+				interface: 'boolean',
+				width: 'full',
+				note: 'Skip mappings to fields absent from the triggering collection. Turn off to use all configured mappings.',
 			},
 		},
 		{
