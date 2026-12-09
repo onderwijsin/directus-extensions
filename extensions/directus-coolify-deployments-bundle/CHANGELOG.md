@@ -1,5 +1,12 @@
 # @onderwijsin/directus-coolify-deployments-bundle
 
+## 0.5.2
+
+### Patch Changes
+
+- 1769a16: Request a fresh Coolify build for deployments triggered from Directus Studio and Flows,
+  and cancel older queued webhook, API, and MCP deployments for the same target.
+
 ## 0.5.1
 
 ### Patch Changes
