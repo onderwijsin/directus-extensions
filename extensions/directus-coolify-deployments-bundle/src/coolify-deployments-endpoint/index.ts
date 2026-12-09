@@ -301,10 +301,7 @@ export default defineEndpoint({
 				const application = await client.getConfiguredApplication(request.params.id ?? '', {
 					bypassCache: true,
 				})
-				const result = await client.deploy({
-					uuid: application.application_uuid,
-					force: true,
-				})
+				const result = await client.deploy({ uuid: application.application_uuid })
 				const deployment = result[0]
 				if (!deployment) throw new CoolifyUpstreamError()
 				response.status(201).json({ id: deployment.deploymentUuid })

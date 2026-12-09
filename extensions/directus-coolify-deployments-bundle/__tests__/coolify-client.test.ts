@@ -1,3 +1,5 @@
+import type { FetchOptions } from 'ofetch'
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -445,9 +447,10 @@ describe('Coolify deployment client', () => {
 		})
 	})
 
-	it('deploys one allow-listed application by UUID', async () => {
-		mocks.request.mockImplementation(() =>
-			jsonResponse({
+	it('forces a rebuild and cancels older queued deployments for an allow-listed application', async () => {
+		const { createFetch } = await vi.importActual<typeof import('ofetch')>('ofetch')
+		const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			Response.json({
 				deployments: [
 					{
 						deployment_uuid: 'deployment-2',
@@ -457,10 +460,10 @@ describe('Coolify deployment client', () => {
 				],
 			}),
 		)
-		const result = await createClient().deploy({
-			uuid: 'application-1',
-			force: true,
-		})
+		mocks.ofetch.mockImplementationOnce((options: FetchOptions) =>
+			createFetch({ fetch }).create(options),
+		)
+		const result = await createClient().deploy({ uuid: 'application-1' })
 
 		expect(result).toEqual([
 			{
@@ -469,9 +472,16 @@ describe('Coolify deployment client', () => {
 				deploymentUuid: 'deployment-2',
 			},
 		])
-		expect(mocks.request).toHaveBeenCalledWith('/deploy', {
-			method: 'POST',
-			query: { uuid: 'application-1', force: true },
+		expect(fetch).toHaveBeenCalledOnce()
+		const [url, request] = fetch.mock.calls[0] ?? []
+		if (typeof url !== 'string') throw new Error('Expected a serialized deployment URL')
+		const { origin, pathname, searchParams } = new URL(url)
+		expect(request?.method).toBe('POST')
+		expect(`${origin}${pathname}`).toBe('https://coolify.example.com/api/v1/deploy')
+		expect(Object.fromEntries(searchParams)).toEqual({
+			uuid: 'application-1',
+			force: 'true',
+			cancel_previous: 'queued',
 		})
 	})
 

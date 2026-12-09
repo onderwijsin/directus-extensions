@@ -415,17 +415,21 @@ export function createCoolifyDeploymentClient(
 	}
 
 	/**
-	 * @param input - Deployment trigger parameters.
+	 * Force a fresh build and cancel older queued deployments for the application.
+	 * @param input - Target application.
 	 * @returns Trigger results returned by Coolify.
 	 */
 	const deploy = async (
 		input: CoolifyDeploymentRequest,
 	): Promise<CoolifyDeploymentTriggerResult[]> => {
-		const parsedInput = coolifyDeploymentRequestSchema.parse(input)
-		await assertAllowed(parsedInput.uuid, getAllowedApplications)
-		await assertDeploymentAllowed(parsedInput.uuid)
+		const { uuid } = coolifyDeploymentRequestSchema.parse(input)
+		await assertAllowed(uuid, getAllowedApplications)
+		await assertDeploymentAllowed(uuid)
 		return coolifyDeploymentTriggerResponseSchema.parse(
-			await request('/deploy', { query: parsedInput, method: 'POST' }),
+			await request('/deploy', {
+				method: 'POST',
+				query: { uuid, force: true, cancel_previous: 'queued' },
+			}),
 		)
 	}
 

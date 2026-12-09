@@ -244,7 +244,6 @@ export const coolifyApplicationFilterSchema = z.object({ tag: z.string().trim().
 export const coolifyDeploymentRequestSchema = z
 	.object({
 		uuid: z.string().trim().min(1),
-		force: z.boolean().optional(),
 	})
 	.strict()
 	.refine(({ uuid }) => !uuid.includes(','), {

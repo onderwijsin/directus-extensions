@@ -68,7 +68,6 @@ describe('useCoolifyDeploymentsApi', () => {
 		expect(mocks.api.post).toHaveBeenNthCalledWith(
 			1,
 			'/coolify-deployments/applications/app%2F1/deployments',
-			{ force: true },
 		)
 		expect(mocks.api.post).toHaveBeenNthCalledWith(
 			2,
