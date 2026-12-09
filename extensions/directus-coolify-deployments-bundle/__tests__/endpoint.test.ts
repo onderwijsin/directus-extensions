@@ -468,7 +468,7 @@ describe('Coolify deployment endpoint orchestration', () => {
 		if (typeof deployRoute !== 'function') throw new Error('Expected deploy route')
 		await deployRoute(request, deployResponse, vi.fn())
 		await vi.waitFor(() => expect(deployResponse.json).toHaveBeenCalled())
-		expect(mocks.client.deploy).toHaveBeenCalledWith({ uuid: 'application-1', force: true })
+		expect(mocks.client.deploy).toHaveBeenCalledWith({ uuid: 'application-1' })
 		expect(deployResponse.status).toHaveBeenCalledWith(201)
 		expect(deployResponse.json).toHaveBeenCalledWith({ id: 'deployment-2' })
 

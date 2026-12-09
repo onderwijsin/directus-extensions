@@ -208,7 +208,7 @@ configured polling interval.
 | `GET`  | `/coolify-deployments/applications`                                      | Read data | Application summary array.                                                                       |
 | `GET`  | `/coolify-deployments/applications/:id/deployments`                      | Read      | Paginated `{ data, meta }` deployment history.                                                   |
 | `GET`  | `/coolify-deployments/applications/:id/deployments/:deploymentId`        | Read      | One normalized deployment.                                                                       |
-| `POST` | `/coolify-deployments/applications/:id/deployments`                      | Trigger   | `201 { "id": "deployment-uuid" }`. Always forces rebuild.                                        |
+| `POST` | `/coolify-deployments/applications/:id/deployments`                      | Trigger   | `201 { "id": "deployment-uuid" }`. Requests a forced rebuild.                                    |
 | `POST` | `/coolify-deployments/applications/:id/deployments/:deploymentId/cancel` | Trigger   | Cancellation result.                                                                             |
 
 `:id` is the stable Directus item ID, not the Coolify application UUID. URL-encode route values.
@@ -303,9 +303,7 @@ The deployment must belong to an allow-listed application.
 
 ```sh
 curl -X POST "$DIRECTUS_URL/coolify-deployments/applications/$DIRECTUS_APPLICATION_ID/deployments" \
-  -H "Authorization: Bearer $DIRECTUS_TOKEN" \
-  -H 'Content-Type: application/json' \
-  --data '{}'
+  -H "Authorization: Bearer $DIRECTUS_TOKEN"
 ```
 
 Response:
@@ -314,8 +312,16 @@ Response:
 { "id": "deployment-uuid" }
 ```
 
-The request body is currently ignored; the server always sends `force=true` to Coolify. The
-application must have `enabled=true` and `deploy_enabled=true`.
+The application must have `enabled=true` and `deploy_enabled=true`. The endpoint ignores the request
+body. Studio and Flow deployments send `force=true` to request a fresh build and
+`cancel_previous=queued` to cancel older webhook, API, and MCP deployments waiting for the same
+application, pull request, and server. Builds already in progress continue. Coolify supports
+`cancel_previous` starting with v4.7.0.
+
+If a forced Railpack deployment still marks the build step `CACHED`, check the Railpack version in
+the deployment log. The Docker frontend honors `--no-cache` starting with Railpack v0.44.0. Use a
+Coolify helper that bundles v0.44.0 or later.
+[Railpack v0.44.0 release notes](https://github.com/railwayapp/railpack/releases/tag/v0.44.0)
 
 ```sh
 curl -X POST "$DIRECTUS_URL/coolify-deployments/applications/$DIRECTUS_APPLICATION_ID/deployments/$DEPLOYMENT_ID/cancel" \

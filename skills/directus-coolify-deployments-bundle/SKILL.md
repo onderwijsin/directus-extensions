@@ -191,7 +191,7 @@ Administrators bypass policy assignment checks.
 | `GET`  | `/coolify-deployments/applications`                                      | Read data       | Application summary array.                                                                 |
 | `GET`  | `/coolify-deployments/applications/:id/deployments`                      | Read            | Paginated `{ data, meta }` deployment history.                                             |
 | `GET`  | `/coolify-deployments/applications/:id/deployments/:deploymentId`        | Read            | One normalized deployment.                                                                 |
-| `POST` | `/coolify-deployments/applications/:id/deployments`                      | Trigger         | `201 { "id": "deployment-uuid" }`; always forces rebuild.                                  |
+| `POST` | `/coolify-deployments/applications/:id/deployments`                      | Trigger         | `201 { "id": "deployment-uuid" }`. Requests a forced rebuild.                              |
 | `POST` | `/coolify-deployments/applications/:id/deployments/:deploymentId/cancel` | Trigger         | Cancellation result.                                                                       |
 
 `:id` is the Directus item ID, not the Coolify application UUID. URL-encode route values.
@@ -268,7 +268,7 @@ Trigger and cancel:
 ```ts
 const deployResponse = await fetch(
   `${directusUrl}/coolify-deployments/applications/${encodeURIComponent(itemId)}/deployments`,
-  { method: 'POST', headers: { Authorization: `Bearer ${directusToken}` }, body: '{}' },
+  { method: 'POST', headers: { Authorization: `Bearer ${directusToken}` } },
 )
 const { id: deploymentId } = await deployResponse.json()
 
@@ -278,8 +278,16 @@ await fetch(
 )
 ```
 
-The deploy body is currently ignored and `force=true` is sent to Coolify. Both mutations require the
-trigger policy and `deploy_enabled=true`.
+Both mutations require the trigger policy and `deploy_enabled=true`. The deploy endpoint ignores the
+request body. Studio and Flow deployments send `force=true` to request a fresh build and
+`cancel_previous=queued` to cancel older webhook, API, and MCP deployments waiting for the same
+application, pull request, and server. Builds already in progress continue. Coolify supports
+`cancel_previous` starting with v4.7.0.
+
+If a forced Railpack deployment still marks the build step `CACHED`, check the Railpack version in
+the deployment log. The Docker frontend honors `--no-cache` starting with Railpack v0.44.0. Use a
+Coolify helper that bundles v0.44.0 or later.
+[Railpack v0.44.0 release notes](https://github.com/railwayapp/railpack/releases/tag/v0.44.0)
 
 Errors:
 

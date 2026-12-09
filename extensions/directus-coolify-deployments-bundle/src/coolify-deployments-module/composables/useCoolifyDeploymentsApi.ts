@@ -152,11 +152,8 @@ export function useCoolifyDeploymentsApi() {
 	 * @returns Created deployment identifier.
 	 */
 	const deploy = async (directusApplicationId: string): Promise<string> =>
-		(
-			await api.post<{ id: string }>(`${base}/${encode(directusApplicationId)}/deployments`, {
-				force: true,
-			})
-		).data.id
+		(await api.post<{ id: string }>(`${base}/${encode(directusApplicationId)}/deployments`))
+			.data.id
 
 	/**
 	 * Cancel an active deployment.
