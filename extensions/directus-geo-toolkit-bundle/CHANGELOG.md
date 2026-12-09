@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+### Minor Changes
+
+- d7de70d: Filter Extract Geolocation Data mappings against the triggering collection by default. A
+  shared mapper can serve collections with different fields. Set `introspectSchema` to `false` to
+  use every enabled mapping.
+
 ## 0.1.1
 
 ### Patch Changes
