@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [6c654c8]
+  - @onderwijsin/directus-extension-utils@0.7.0
+
 ## 0.4.0
 
 ### Minor Changes

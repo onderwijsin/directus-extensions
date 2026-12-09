@@ -1,5 +1,19 @@
 # @onderwijsin/directus-loops-bundle
 
+## 0.4.0
+
+### Minor Changes
+
+- 6c654c8: Allow campaign archiving without recipients using
+  `LOOPS_CAMPAIGN_RECIPIENTS_ENABLED=false`. In this mode the bundle skips recipient schema and
+  persistence, shares campaign claims, and caches completed archives within each Directus process.
+
+### Patch Changes
+
+- 6c654c8: Let later webhook deliveries reclaim failed campaigns and expired leases. Share the claim
+  lookup in campaign-only mode so duplicates can return while the owner processes content. Save
+  campaign outcomes only while the delivery still holds the lease.
+
 ## 0.3.2
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
 	"name": "@onderwijsin/directus-iconify-bundle",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Iconify icon picker, display, and API proxy for Directus",
 	"keywords": [
 		"directus",
