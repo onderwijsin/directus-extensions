@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+### Minor Changes
+
+- 6c654c8: Support an optional `maxKeys` entry limit when initializing a local cache.
+
 ## 0.6.2
 
 ### Patch Changes
