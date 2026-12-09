@@ -1,3 +1,5 @@
+import type { CampaignIngestionResult } from '../src/loops-webhook-operation/ingestion/types'
+
 import { createHmac } from 'node:crypto'
 
 import { createDirectusE2EClient } from '@workspace/test-utils'
@@ -9,6 +11,8 @@ import {
 	deleteUser,
 	deleteFlow,
 	deleteOperation,
+	readCollections,
+	readFieldsByCollection,
 	readItems,
 	readUser,
 	updateUser,
@@ -24,6 +28,7 @@ const token = process.env.DIRECTUS_E2E_TOKEN
 const composeFilesValue = process.env.DIRECTUS_E2E_COMPOSE_FILES
 const composeProject = process.env.DIRECTUS_E2E_COMPOSE_PROJECT
 const loopsMockPort = process.env.DIRECTUS_E2E_LOOPS_MOCK_PORT ?? '18086'
+const recipientsEnabled = process.env.DIRECTUS_E2E_LOOPS_CAMPAIGN_RECIPIENTS_ENABLED === 'true'
 
 if (!baseUrl || !token || !composeFilesValue || !composeProject) {
 	throw new Error('The Directus E2E environment was not initialized')
@@ -213,8 +218,14 @@ describe('Loops webhook Flow integration', () => {
 		}
 	})
 
-	it('persists a mocked Loops campaign and recipient', async () => {
+	it('archives a failed campaign on retry with the configured recipient schema', async () => {
 		await loopsMockRequest('/mock/reset', { method: 'POST' })
+		const collections = await client.request(readCollections())
+		const fields = await client.request(readFieldsByCollection('loops_campaigns'))
+		expect(
+			collections.some(({ collection }) => collection === 'loops_campaign_recipients'),
+		).toBe(recipientsEnabled)
+		expect(fields.some(({ field }) => field === 'recipients')).toBe(recipientsEnabled)
 		const flow = await client.request(
 			createFlow({
 				name: `Loops ingestion E2E ${Date.now()}`,
@@ -240,9 +251,8 @@ describe('Loops webhook Flow integration', () => {
 			operationId = operation.id
 			await client.request(updateFlow(flow.id, { operation: operation.id }))
 
-			const webhookId = `ingestion-e2e-${Date.now()}`
 			const timestamp = String(Math.floor(Date.now() / 1_000))
-			const body = JSON.stringify({
+			const campaignEvent = {
 				eventName: 'campaign.email.sent',
 				eventTime: Number(timestamp),
 				webhookSchemaVersion: '1.0.0',
@@ -258,32 +268,79 @@ describe('Loops webhook Flow integration', () => {
 					emailMessageId: 'cm4t1suns001ww6atotin3bn1',
 					subject: 'E2E subject',
 				},
-			})
-			const signature = createSignature(webhookId, timestamp, body)
-			const result = await client.request<{ status: string; recipientId: string }>(
+			}
+			const failed = await client.request<{ id: string }>(
 				customEndpoint({
-					path: `/flows/trigger/${flow.id}`,
+					path: '/items/loops_campaigns',
 					method: 'POST',
-					headers: {
-						'Content-Type': 'application/json',
-						'webhook-id': webhookId,
-						'webhook-timestamp': timestamp,
-						'webhook-signature': `v1,${signature}`,
-					},
-					body,
+					body: JSON.stringify({
+						loops_campaign_id: campaignEvent.campaignId,
+						loops_email_message_id: campaignEvent.email.emailMessageId,
+						ingestion_status: 'failed',
+						ingestion_error: 'Previous attempt failed',
+						processing_started_at: new Date().toISOString(),
+					}),
 				}),
 			)
+			const send = (event: typeof campaignEvent) => {
+				const webhookId = `ingestion-e2e-${event.email.id}`
+				const body = JSON.stringify(event)
+				return client.request<CampaignIngestionResult>(
+					customEndpoint({
+						path: `/flows/trigger/${flow.id}`,
+						method: 'POST',
+						headers: {
+							'Content-Type': 'application/json',
+							'webhook-id': webhookId,
+							'webhook-timestamp': timestamp,
+							'webhook-signature': `v1,${createSignature(webhookId, timestamp, body)}`,
+						},
+						body,
+					}),
+				)
+			}
+			const result = await send(campaignEvent)
+			const second = await send({
+				...campaignEvent,
+				contactIdentity: {
+					id: 'second-contact',
+					email: 'second@example.com',
+					userId: null,
+				},
+				email: { ...campaignEvent.email, id: `${campaignEvent.email.id}-second` },
+			})
 
 			expect(result.status).toMatch(/^(success|partial)$/u)
-			expect(result.recipientId).toBeTruthy()
-			const archived = await client.request<{ loops_campaign_id: string }[]>(
+			expect(result.campaignId).toBe(failed.id)
+			expect(result.claimedCampaign).toBe(true)
+			expect(second).toMatchObject({
+				campaignId: result.campaignId,
+				claimedCampaign: false,
+				status: result.status,
+			})
+			if (recipientsEnabled) {
+				expect(result.recipientId).toBeTruthy()
+				expect(second.recipientId).toBeTruthy()
+				expect(second.recipientId).not.toBe(result.recipientId)
+			} else {
+				expect([result.recipientId, second.recipientId]).toEqual([null, null])
+			}
+			const archived = await client.request<
+				{ id: string; ingestion_status: string; loops_ast: unknown }[]
+			>(
 				// @ts-expect-error -- the shared E2E schema does not include extension-owned collections.
 				readItems('loops_campaigns', {
 					filter: { loops_campaign_id: { _eq: 'cm4t1suns001uw6atri87v54s' } },
-					fields: ['loops_campaign_id'],
+					fields: ['id', 'ingestion_status', 'loops_ast'],
 				}),
 			)
-			expect(archived).toHaveLength(1)
+			expect(archived).toEqual([
+				{
+					id: failed.id,
+					ingestion_status: result.status,
+					loops_ast: expect.objectContaining({ type: 'root' }),
+				},
+			])
 		} finally {
 			if (operationId)
 				await client.request(deleteOperation(operationId)).catch(() => undefined)

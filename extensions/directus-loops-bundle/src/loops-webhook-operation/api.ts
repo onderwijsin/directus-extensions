@@ -7,7 +7,7 @@ import { loopsWebhookSchema } from '@onderwijsin/loops-core'
 import { LOOPS_WEBHOOK_ID_HEADER, LOOPS_WEBHOOK_VERIFIED_HEADER } from '../shared/constants'
 import { envSchema } from '../shared/env.schema'
 import { disableDeletedContactSync } from './contact-deletion'
-import { createCampaignIngestion } from './ingestion'
+import { ingestCampaignWebhook } from './ingestion'
 import { createUsersService } from './services'
 import { isCampaignEmailSent, getTriggerHeader } from './utils'
 
@@ -69,8 +69,7 @@ export default defineOperationApi({
 		}
 
 		if (!options.LOOPS_API_KEY) throw new InternalServerError()
-		const ingestCampaign = await createCampaignIngestion(context, options)
-		const result = await ingestCampaign(event)
+		const result = await ingestCampaignWebhook(event, context, options)
 		return {
 			verified: true,
 			webhookId: getTriggerHeader(trigger?.headers, LOOPS_WEBHOOK_ID_HEADER),

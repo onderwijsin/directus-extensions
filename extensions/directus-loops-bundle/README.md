@@ -59,7 +59,8 @@ Restart Directus after changing environment variables.
 On startup, the hook creates or reconciles:
 
 - `loops_campaigns`, the campaign archive;
-- `loops_campaign_recipients`, one send-event record per recipient;
+- `loops_campaign_recipients`, one send-event record per recipient when recipient archiving is
+  enabled;
 - `directus_users.loops_sync_enabled`, when profile synchronization is enabled; and
 - the optional `Can manage email campaigns` and `Can view email campaigns` policies.
 
@@ -98,8 +99,8 @@ the Loops dashboard. Loops currently supports one webhook endpoint per account, 
 for all events handled by the bundle.
 
 For `campaign.email.sent`, the operation uses the Loops API to fetch the canonical email message,
-parses its LMX, stores a renderer-compatible AST, and stores the recipient send event. For
-`contact.deleted`, it disables the matching Directus user's sync flag when the event contains a
+parses its LMX, stores a renderer-compatible AST, and stores the recipient send event when enabled.
+For `contact.deleted`, it disables the matching Directus user's sync flag when the event contains a
 Directus `userId`.
 
 ### 5. Assign policies and review permissions
@@ -147,6 +148,7 @@ Blank optional secrets are treated as unset. Collection and field names must mat
 | `LOOPS_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS` | `300`                                 | Maximum accepted age of a signed webhook. Must be a non-negative integer.                                |
 | `LOOPS_WEBHOOK_EVENT_ALLOWLIST`             | `campaign.email.sent,contact.deleted` | Event names passed to the handler. Use a non-empty array.                                                |
 | `LOOPS_CAMPAIGN_PROCESSING_LEASE_MS`        | `300000`                              | Lease duration before a stale concurrent campaign claim can be retried. Must be positive.                |
+| `LOOPS_CAMPAIGN_RECIPIENTS_ENABLED`         | `true`                                | Boolean. Set to `false` to archive campaign content without recipient storage or user matching.          |
 | `LOOPS_LMX_PARSING_MODE`                    | `best_effort`                         | `best_effort` stores a partial result with diagnostics; `strict` fails when parsing reports diagnostics. |
 
 ### Schema and policies
@@ -165,6 +167,26 @@ Blank optional secrets are treated as unset. Collection and field names must mat
 
 If automatic provisioning is disabled, create compatible collections, fields, relations, and
 policies yourself. Custom collection names must be configured consistently before the Flow runs.
+
+### Archive campaigns without recipients
+
+```dotenv
+LOOPS_CAMPAIGN_RECIPIENTS_ENABLED=false
+```
+
+Restart every Directus replica with this setting before removing the configured recipient
+collection. The bundle skips recipient and Directus user access during campaign ingestion, returns
+`recipientId: null`, and skips provisioning the recipient collection, the campaign's `recipients`
+field, and recipient grants. Existing recipient data, schema, and grants can be removed separately
+through a host migration. Profile synchronization and `contact.deleted` use their own settings.
+
+Loops still sends one campaign webhook per recipient. In this mode, each Directus process shares the
+claim lookup. Once a live claim is known, duplicate deliveries return `status: processing` and
+`claimedCampaign: false` while the owner fetches and parses campaign content. A later delivery can
+try for a new claim once `LOOPS_CAMPAIGN_PROCESSING_LEASE_MS` elapses. Each process also caches up
+to 256 completed or partial archives for five minutes. Cache hits skip campaign database access and
+return `claimedCampaign: false`. A cached result can briefly outlive a manual change to the archive.
+Directus Flow activity and log tracking may still write per delivery.
 
 ## Archive schema
 
@@ -222,7 +244,11 @@ LMX and API keys on the server, and expose only the fields needed by the current
   payloads are rejected through Directus's error pipeline.
 - A valid but non-allowlisted event returns an ignored result and is not archived.
 - A campaign API or LMX failure marks the campaign `failed`, stores a bounded diagnostic, and lets
-  the Flow report the failure. `best_effort` may produce `partial` when parser diagnostics exist.
+  the Flow report the failure. A later delivery can retry a failed campaign. `best_effort` may
+  produce `partial` when parser diagnostics exist.
+- Only the attempt that holds the processing lease can save the campaign outcome. If another
+  delivery reclaims it, the previous attempt reports the persisted campaign status and returns
+  `claimedCampaign: false`. Recipient write errors still belong to their individual deliveries.
 - Profile synchronization is best effort. A failed Loops contact update is logged and does not roll
   back the completed Directus user mutation.
 - No application-level retries are added for contact updates because they are mutations.

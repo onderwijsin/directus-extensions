@@ -56,7 +56,8 @@ runtime configuration.
 The default startup behavior provisions:
 
 - `loops_campaigns`;
-- `loops_campaign_recipients`;
+- `loops_campaign_recipients` and the campaign's `recipients` field when recipient archiving is
+  enabled;
 - `directus_users.loops_sync_enabled`; and
 - `Can manage email campaigns` and `Can view email campaigns`.
 
@@ -89,9 +90,10 @@ bundle hook. It rejects arbitrary or unsigned calls.
 ### 6. Configure the Loops event set
 
 The default allowlist is `campaign.email.sent,contact.deleted`. `campaign.email.sent` archives the
-canonical email message and recipient. `contact.deleted` disables the matching Directus user's sync
-flag when the webhook carries a Directus `userId`. Other events are acknowledged as ignored unless
-added to the allowlist; adding an event does not add a handler for an unsupported event shape.
+canonical email message and optionally the recipient. `contact.deleted` disables the matching
+Directus user's sync flag when the webhook carries a Directus `userId`. Other events are
+acknowledged as ignored unless added to the allowlist; adding an event does not add a handler for an
+unsupported event shape.
 
 ### 7. Enable profile sync per user (optional)
 
@@ -116,6 +118,7 @@ Blank optional secrets are treated as unset. Collection and field identifiers mu
 | `LOOPS_API_BASE_URL`                          | `https://app.loops.so`                | URL. Used as the Loops SDK API origin.                                                                         |
 | `LOOPS_WEBHOOK_EVENT_ALLOWLIST`               | `campaign.email.sent,contact.deleted` | Non-empty string array. Events accepted for processing.                                                        |
 | `LOOPS_CAMPAIGN_PROCESSING_LEASE_MS`          | `300000`                              | Positive integer. Stale campaign-claim recovery window.                                                        |
+| `LOOPS_CAMPAIGN_RECIPIENTS_ENABLED`           | `true`                                | Boolean. Set to `false` to archive campaign content without recipient storage or user matching.                |
 | `LOOPS_LMX_PARSING_MODE`                      | `best_effort`                         | `best_effort` stores partial content with diagnostics; `strict` fails on parser diagnostics.                   |
 | `LOOPS_SYNC_ENABLED_FIELD`                    | `loops_sync_enabled`                  | Directus user field name.                                                                                      |
 | `LOOPS_CAMPAIGNS_COLLECTION`                  | `loops_campaigns`                     | Campaign archive collection name.                                                                              |
@@ -137,12 +140,36 @@ configured event allowlist. It returns `verified: true`, the webhook ID when ava
 an ignored result or the event-specific result. A campaign result includes `campaignId`,
 `recipientId`, and a status such as `processing`, `success`, `partial`, or `failed`.
 
-For `campaign.email.sent`, it claims the campaign idempotently, persists the recipient send event,
-fetches the email message from Loops, stores raw response and raw LMX, parses LMX into `loops_ast`,
-and records processing status and bounded error diagnostics.
+For `campaign.email.sent`, it claims the campaign idempotently, persists the recipient send event
+when enabled, fetches the email message from Loops, stores raw response and raw LMX, parses LMX into
+`loops_ast`, and records processing status and bounded error diagnostics. Later deliveries can retry
+campaigns with status `failed`. The current lease holder alone saves the archive outcome. A
+superseded attempt returns the persisted campaign status with `claimedCampaign: false`. Recipient
+write errors still belong to the individual delivery.
 
 The canonical renderer fields are `subject`, `preview_text`, sender/reply-to fields, `email_format`,
 `loops_ast`, and `sent_at`. Internal/raw fields should not be exposed to public readers.
+
+### Archive campaigns without recipients
+
+```dotenv
+LOOPS_CAMPAIGN_RECIPIENTS_ENABLED=false
+```
+
+Restart every Directus replica with this setting. Verify a campaign archives with
+`recipientId: null` before removing the configured recipient collection through a host migration.
+The bundle skips recipient and Directus user access on campaign events and skips provisioning the
+recipient collection, reverse `recipients` field, and recipient permissions. Existing rows, fields,
+and grants can be cleaned up separately. Profile synchronization and `contact.deleted` use their own
+settings.
+
+Each Directus worker shares the claim lookup. Once a live claim is known, duplicate deliveries
+return `status: processing` and `claimedCampaign: false` while the owner fetches and parses the
+content. A later delivery can check for a new claim once `LOOPS_CAMPAIGN_PROCESSING_LEASE_MS`
+elapses. Each worker keeps up to 256 successful or partial results in memory for five minutes. Cache
+hits skip campaign database access and return `claimedCampaign: false`. Manual archive changes can
+take up to five minutes to appear in cached responses. Loops still sends one webhook per recipient.
+Directus Flow tracking can still write activity and logs for every delivery.
 
 ## Policies and data access
 

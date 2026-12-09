@@ -65,6 +65,14 @@ describe('initializeCache', () => {
 		})
 	})
 
+	it('forwards a positive entry limit to the local cache', () => {
+		initializeCache({ CACHE_ENABLED: true, CACHE_STORE: 'memory' }, { ttl: 1000, maxKeys: 256 })
+		expect(mocks.createCache).toHaveBeenCalledWith({ type: 'local', ttl: 1000, maxKeys: 256 })
+		expect(() => initializeCache({ CACHE_ENABLED: true }, { ttl: 1000, maxKeys: 0 })).toThrow(
+			'Local cache maxKeys must be a positive safe integer',
+		)
+	})
+
 	it('allows callers to isolate Redis keys with a custom namespace', () => {
 		mocks.createCache.mockReturnValue({})
 

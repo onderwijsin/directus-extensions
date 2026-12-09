@@ -165,7 +165,8 @@ logs deletion failures; use Redis when invalidation must be visible across Direc
 a string for regular item events, an array for explicit event targets, or an object to select
 create/update/delete events and system-collection handling.
 
-The related public types are `CacheEnv`, `CacheOptions` (`ttl`, a finite positive number),
+The related public types are `CacheEnv`, `CacheOptions` (`ttl`, a finite positive number, and an
+optional `maxKeys`, a positive safe integer that limits entries in a local cache),
 `WithCacheOptions` (`cache` plus `key`), `CollectionInput`, and
 `CollectionCacheInvalidationOptions`.
 

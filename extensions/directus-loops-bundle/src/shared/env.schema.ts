@@ -26,6 +26,7 @@ export const envSchema = defineExtensionOptionsSchema({
 		return {
 			LOOPS_ENABLED: z.boolean().default(true),
 			LOOPS_SYNC_ENABLED: z.boolean().default(true),
+			LOOPS_CAMPAIGN_RECIPIENTS_ENABLED: z.boolean().default(true),
 			LOOPS_API_KEY: optionalSecret,
 			LOOPS_WEBHOOK_SIGNING_SECRET: optionalSecret,
 			LOOPS_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS: z.number().int().nonnegative().default(300),

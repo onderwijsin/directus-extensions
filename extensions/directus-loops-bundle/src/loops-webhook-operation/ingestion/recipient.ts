@@ -1,5 +1,5 @@
 import type { DirectusRecipient } from '../services'
-import type { CampaignEmailSent, CampaignIngestionDependencies } from './types'
+import type { CampaignEmailSent, RecipientPersistenceDependencies } from './types'
 
 import { attempt, isDefined } from '@onderwijsin/directus-extension-utils'
 
@@ -10,7 +10,7 @@ import { attempt, isDefined } from '@onderwijsin/directus-extension-utils'
  * @returns The matching recipient, if present.
  */
 export const findRecipientByEmailId = async (
-	dependencies: CampaignIngestionDependencies,
+	dependencies: RecipientPersistenceDependencies,
 	loopsEmailId: string,
 ): Promise<{ id: string } | null> => {
 	const records = await dependencies.recipients.readByQuery({
@@ -32,8 +32,8 @@ export const findRecipientByEmailId = async (
 export const persistRecipient = async (
 	event: CampaignEmailSent,
 	campaignId: string,
-	dependencies: CampaignIngestionDependencies,
-): Promise<{ id: string } | null> => {
+	dependencies: RecipientPersistenceDependencies,
+): Promise<{ id: string }> => {
 	const existing = await findRecipientByEmailId(dependencies, event.email.id)
 	if (existing) return existing
 
